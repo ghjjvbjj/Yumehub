@@ -12,22 +12,29 @@ val keystoreProperties =
         if (file.isFile) file.inputStream().use { load(it) }
     }
 
-val releaseKeystore =
-    rootProject.file(keystoreProperties.getProperty("keystore.path", "release.keystore"))
+fun signingValue(property: String, environmentVariable: String): String? =
+    keystoreProperties.getProperty(property)?.takeIf(String::isNotBlank)
+        ?: providers.environmentVariable(environmentVariable).orNull?.takeIf(String::isNotBlank)
 
+val releaseKeystore =
+    rootProject.file(signingValue("keystore.path", "KEYSTORE_PATH") ?: "release.keystore")
+val releaseStorePassword = signingValue("keystore.password", "KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("key.alias", "KEY_ALIAS")
+val releaseKeyPassword = signingValue("key.password", "KEY_PASSWORD")
 val hasReleaseSigning =
-    listOf("keystore.password", "key.alias", "key.password").all {
-        !keystoreProperties.getProperty(it).isNullOrBlank()
-    } && releaseKeystore.isFile
+    releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null &&
+        releaseKeystore.isFile
 
 android {
     signingConfigs {
         create("release") {
-            if (keystoreProperties.isNotEmpty()) {
+            if (hasReleaseSigning) {
                 storeFile = releaseKeystore
-                storePassword = keystoreProperties.getProperty("keystore.password")
-                keyAlias = keystoreProperties.getProperty("key.alias")
-                keyPassword = keystoreProperties.getProperty("key.password")
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
                 enableV1Signing = true
                 enableV2Signing = true
             }

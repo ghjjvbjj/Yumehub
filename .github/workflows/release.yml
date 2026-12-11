@@ -25,8 +25,18 @@ jobs:
       - name: Decode Keystore
         env:
           ENCODED_STRING: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$ENCODED_STRING" | base64 --decode > release.jks
+          set -euo pipefail
+          if [ -z "$ENCODED_STRING" ] || [ -z "$KEYSTORE_PASSWORD" ] || \
+             [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are incomplete."
+            exit 1
+          fi
+          printf '%s' "$ENCODED_STRING" | base64 --decode > release.jks
+          test -s release.jks
       - name: Clean Gradle Cache
         run: rm -rf ~/.gradle/caches/modules-2/files-2.1/io.github.YumeYucca
       # 2. 执行 Release 打包
