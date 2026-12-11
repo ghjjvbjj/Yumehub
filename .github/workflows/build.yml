@@ -17,6 +17,11 @@ on:
       - "docs/**"
       - ".gitignore"
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - Upstream Sync
+    types:
+      - completed
 
 concurrency:
   group: android-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
@@ -29,13 +34,16 @@ permissions:
 jobs:
   build:
     name: APK
-    if: github.event_name != 'push' || !github.event.deleted
+    if: |
+      (github.event_name != 'push' || !github.event.deleted) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
+          ref: ${{ github.event.workflow_run.head_branch || github.ref }}
 
       - name: Setup Java
         uses: actions/setup-java@v6.3.0
@@ -73,7 +81,7 @@ jobs:
       - name: Verify and stage APK
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
+          REF_NAME: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -86,7 +94,7 @@ jobs:
             short_sha="${PR_HEAD_SHA:0:7}"
           else
             label="$(printf '%s' "${REF_NAME}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+|-+$//g')"
-            short_sha="${GITHUB_SHA:0:7}"
+            short_sha="$(git rev-parse --short=7 HEAD)"
           fi
 
           count=0

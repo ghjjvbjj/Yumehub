@@ -1,0 +1,52 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    # 16:00 UTC is midnight in Beijing (UTC+8).
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout fork branch
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: Moe
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Merge upstream and refresh Glasmio
+        env:
+          TARGET_BRANCH: Moe
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/YumeYuka/Yumehub.git
+          git fetch upstream "$TARGET_BRANCH:refs/remotes/upstream/$TARGET_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge-base --is-ancestor "upstream/$TARGET_BRANCH" HEAD; then
+            git merge --no-edit --no-commit --no-ff "upstream/$TARGET_BRANCH"
+          fi
+
+          git submodule sync --recursive
+          git submodule update --init --remote --recursive third_party/glasmio
+          git add third_party/glasmio
+
+          if git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            echo "Upstream and Glasmio are already up to date."
+            exit 0
+          fi
+
+          git commit -m "Sync upstream $TARGET_BRANCH"
+          git push origin "HEAD:$TARGET_BRANCH"
