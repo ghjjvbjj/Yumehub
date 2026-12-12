@@ -1,5 +1,5 @@
 [versions]
-agp = "9.4.1"
+agp = "9.6.0-alpha09"
 aaptProto = "9.4.1-15978811"
 protobuf = "4.36.2"
 kotlin = "2.4.21"
