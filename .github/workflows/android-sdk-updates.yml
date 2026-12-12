@@ -1,0 +1,109 @@
+name: Android SDK Updates
+
+on:
+  schedule:
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: read
+  pull-requests: write
+
+concurrency:
+  group: android-sdk-updates
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Moe
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: Moe
+          submodules: recursive
+
+      - name: Update stable Android SDK versions
+        id: update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api repos/actions/runner-images/contents/images/ubuntu/Ubuntu2404-Readme.md \
+            --jq .content | base64 --decode |
+            python3 .github/scripts/update_android_sdk_versions.py
+
+      - name: Set up Java
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: "25"
+
+      - name: Set up Android SDK
+        if: steps.update.outputs.changed == 'true'
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: platform-tools
+
+      - name: Read Android SDK versions
+        if: steps.update.outputs.changed == 'true'
+        id: android-sdk
+        run: python3 .github/scripts/update_android_sdk_versions.py --write-output "$GITHUB_OUTPUT"
+
+      - name: Install Android SDK packages
+        if: steps.update.outputs.changed == 'true'
+        env:
+          ANDROID_PLATFORM: ${{ steps.android-sdk.outputs.platform }}
+          ANDROID_BUILD_TOOLS: ${{ steps.android-sdk.outputs.build_tools }}
+          ANDROID_NDK: ${{ steps.android-sdk.outputs.ndk }}
+          ANDROID_CMAKE: ${{ steps.android-sdk.outputs.cmake }}
+          GLASMIO_CMAKE: ${{ steps.android-sdk.outputs.glasmio_cmake }}
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install \
+            "platforms;android-${ANDROID_PLATFORM}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK}" \
+            "cmake;${ANDROID_CMAKE}" \
+            "cmake;${GLASMIO_CMAKE}"
+
+      - name: Cache Gradle
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: >-
+            ${{ runner.os }}-gradle-${{ hashFiles(
+            'gradle/**', '**/*.gradle.kts', 'gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Configure local.properties
+        if: steps.update.outputs.changed == 'true'
+        run: echo "sdk.dir=${ANDROID_SDK_ROOT}" > local.properties
+
+      - name: Verify debug build
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Create toolchain update pull request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: Moe
+          branch: automation/android-sdk-toolchain
+          delete-branch: true
+          commit-message: "chore: update Android SDK toolchain"
+          title: "chore: update Android SDK toolchain"
+          body: |
+            Updates stable Android SDK platform, Build Tools, NDK, and CMake versions from the GitHub-hosted Ubuntu runner inventory.
+
+            The debug APK build is verified before this pull request is created.

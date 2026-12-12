@@ -51,12 +51,19 @@ jobs:
           distribution: zulu
           java-version: "25"
 
+      - name: Read Android SDK versions
+        id: android-sdk
+        run: python3 .github/scripts/update_android_sdk_versions.py --write-output "$GITHUB_OUTPUT"
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4.0.4
         with:
           packages: >-
-            platform-tools platforms;android-37.2 build-tools;37.0.0
-            ndk;27.1.12297006 cmake;3.22.1
+            platform-tools platforms;android-${{ steps.android-sdk.outputs.platform }}
+            build-tools;${{ steps.android-sdk.outputs.build_tools }}
+            ndk;${{ steps.android-sdk.outputs.ndk }}
+            cmake;${{ steps.android-sdk.outputs.glasmio_cmake }}
+            cmake;${{ steps.android-sdk.outputs.cmake }}
 
       - name: Cache Gradle
         uses: actions/cache@v6.1.0
@@ -84,6 +91,7 @@ jobs:
           REF_NAME: ${{ github.event.workflow_run.head_branch || github.ref_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ANDROID_BUILD_TOOLS: ${{ steps.android-sdk.outputs.build_tools }}
         run: |
           set -euo pipefail
           rm -rf build/ci-artifacts
@@ -101,7 +109,7 @@ jobs:
           for apk in app/build/outputs/apk/debug/*.apk; do
             [ -f "$apk" ] || continue
             count=$((count + 1))
-            "${ANDROID_SDK_ROOT}/build-tools/37.0.0/apksigner" verify --verbose "$apk"
+            "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --verbose "$apk"
 
             out_name="Yumehub-${label}-${short_sha}-debug.apk"
             if [ "$count" -gt 1 ]; then
