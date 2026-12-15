@@ -35,7 +35,8 @@ internal data class NativeHtmlImageLine(
     val images: List<NativeHtmlParagraphImage>?,
 )
 
-private val InlineImageWrapperTags = setOf("a", "span", "strong", "b", "em", "i", "del", "s")
+private val InlineImageWrapperTags =
+    setOf("a", "span", "code", "strong", "b", "em", "i", "del", "s")
 
 /** 只把独占硬换行的图片行取出；真正的图文混排继续交给行内文本布局。 */
 internal fun nativeHtmlImageParagraphLines(
@@ -93,14 +94,14 @@ internal fun nativeHtmlImageParagraphLines(
     return result.takeIf { anyImageLine }
 }
 
-/** 图片段里每张图的盒子：WebView 兜底（动画 SVG）没有固有尺寸，必须由外层给出高度。 */
+/** 图片段里每张图的盒子：动画 SVG 的外层需要提供非零高度。 */
 internal data class NativeHtmlImageBox(
     val width: Dp,
     val height: Dp?,
     val aspectRatio: Float?,
 )
 
-/** 计算图片段中一张图的宽度与高度来源。没有显式 `height` 时返回固有宽高比，让 WebView 兜底也能拿到高度； 否则动画 SVG 会被量成 0 高度而整块空白。 */
+/** 计算图片段中一张图的宽度与高度来源。没有显式 `height` 时返回固有宽高比，避免动画 SVG 被量成 0 高度。 */
 internal fun nativeHtmlImageBox(
     widthAttribute: Dp?,
     heightAttribute: Dp?,
@@ -116,10 +117,16 @@ internal fun nativeHtmlImageBox(
     val requested = widthAttribute ?: heightAttribute?.let { height -> ratio?.let { height * it } }
     return NativeHtmlImageBox(
         width = minOf(requested ?: intrinsic?.width?.dp ?: fallbackWidth, availableWidth),
-        height = heightAttribute,
+        height = constrainedImageHeight(requested, heightAttribute, availableWidth),
         aspectRatio = if (heightAttribute != null) null else ratio,
     )
 }
+
+/** Scale both dimensions when a fixed-size image is wider than its container. */
+internal fun constrainedImageHeight(width: Dp?, height: Dp?, available: Dp): Dp? =
+    if (height != null && width != null && width > available && width > 0.dp)
+        height * (available / width)
+    else height
 
 /** 高图片使用真实布局高度，避免多张图的基线被同一个文本行高压缩。 */
 @OptIn(ExperimentalLayoutApi::class)

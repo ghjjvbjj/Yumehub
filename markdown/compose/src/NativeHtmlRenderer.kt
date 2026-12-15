@@ -231,6 +231,10 @@ private fun NativeHtmlContainer(
 @Stable
 internal class NativeHtmlLayoutCache {
     private val imageSizes = HashMap<String, MutableState<IntSize?>>()
+    private val wrappedCode = HashMap<String, MutableState<Boolean>>()
+
+    fun wrapCode(key: String) = wrappedCode.getOrPut(key) { mutableStateOf(false) }
+
     private val scrollStates = HashMap<String, ScrollState>()
     private val tabWidthMaps = HashMap<String, SnapshotStateMap<String, Float>>()
 
@@ -257,6 +261,7 @@ internal data class NativeHtmlRenderContext(
     val alertKind: String? = null,
     val listDepth: Int = 0,
     val inCode: Boolean = false,
+    val wrapCode: Boolean = false,
     val inHeading: Boolean = false,
     val excludedImageKeys: Set<String> = emptySet(),
     val textExclusion: NativeHtmlTextExclusion? = null,

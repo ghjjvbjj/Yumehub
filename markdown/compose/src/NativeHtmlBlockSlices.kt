@@ -33,6 +33,7 @@ data class NativeHtmlBlockSlice(
     val ancestorDirection: TextDirection? = null,
     val ancestorClasses: List<Set<String>> = emptyList(),
     val floatGroup: Boolean = false,
+    val listContinuation: Boolean = false,
 )
 
 private val PureFlowContainerTags = setOf("div", "article", "section", "main", "center")
@@ -113,20 +114,27 @@ fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtm
                 val nextClasses = classes.plusElement(element.classes())
                 emit(element.children, nextAlign, nextDirection, nextClasses)
             } else {
-                val keys = linkedSetOf<String>()
-                keys.addAll(pendingAnchors)
-                pendingAnchors.clear()
-                collectNodeKeys(group, keys)
-                result +=
-                    NativeHtmlBlockSlice(
-                        key = group.first().key,
-                        nodes = group,
-                        anchorKeys = keys,
-                        ancestorAlign = align,
-                        ancestorDirection = direction,
-                        ancestorClasses = classes,
-                        floatGroup = false,
-                    )
+                val chunks =
+                    if (element?.tag == "ol" || element?.tag == "ul") element.listChunks(16)
+                    else null
+                fun appendSlice(nodes: List<HtmlNode>, continuation: Boolean) {
+                    val keys = linkedSetOf<String>()
+                    keys.addAll(pendingAnchors)
+                    pendingAnchors.clear()
+                    collectNodeKeys(nodes, keys)
+                    result +=
+                        NativeHtmlBlockSlice(
+                            key = nodes.first().key,
+                            nodes = nodes,
+                            anchorKeys = keys,
+                            ancestorAlign = align,
+                            ancestorDirection = direction,
+                            ancestorClasses = classes,
+                            listContinuation = continuation,
+                        )
+                }
+                if (chunks == null) appendSlice(group, false)
+                else chunks.forEachIndexed { i, chunk -> appendSlice(listOf(chunk), i > 0) }
             }
         }
     }
@@ -276,7 +284,12 @@ fun NativeHtmlBlockItem(
         }
     val topGap =
         if (index == 0) 0.dp
-        else {
+        else if (slice.listContinuation) {
+            sliceContext.cssTypography.emSpacing(
+                sliceContext.textStyle.fontSize,
+                state.style.spacing.listItemGapEm,
+            )
+        } else {
             val previousBottom = state.slices[index - 1].sliceMargins(baseContext).second
             val currentTop = slice.sliceMargins(sliceContext).first
             maxOf(previousBottom, currentTop)

@@ -10,12 +10,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.compose.HtmlPalette
+import moe.yumeyuka.markdown.compose.HtmlSpacing
 import moe.yumeyuka.markdown.compose.HtmlStrings
 import moe.yumeyuka.markdown.compose.HtmlStyles
 import moe.yumeyuka.markdown.compose.HtmlTypography
@@ -134,6 +136,15 @@ internal fun rememberNativeMarkdownStyles(
                             codeFontFamily = FontFamily.Monospace,
                             bodyFontSize = if (compactBodyTypography) 14.sp else 16.sp,
                         ),
+                    spacing =
+                        HtmlSpacing(
+                            blockGap = if (compactBodyTypography) 10.dp else 14.dp,
+                            headingTop = if (compactBodyTypography) 16.dp else 22.dp,
+                            headingBottom = if (compactBodyTypography) 8.dp else 12.dp,
+                            nestedListItemMargin = 0.dp,
+                            codePadding = if (compactBodyTypography) 10.dp else 12.dp,
+                            tableCellHorizontal = 10.dp,
+                        ),
                     strings =
                         HtmlStrings(
                             applySuggestion = strings.Markdown.ApplySuggestion,
@@ -145,6 +156,8 @@ internal fun rememberNativeMarkdownStyles(
                             retry = strings.Common.Retry,
                             copyCode = strings.Markdown.CopyCode,
                             copiedCode = strings.Markdown.CopiedCode,
+                            wrapCode = strings.Markdown.WrapCode,
+                            unwrapCode = strings.Markdown.UnwrapCode,
                         ),
                 ),
             failed = false,

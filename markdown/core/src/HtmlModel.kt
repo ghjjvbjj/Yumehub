@@ -12,7 +12,7 @@ data class HtmlParseOptions(
     val viewerLogin: String? = null,
 )
 
-/** A validated SVG source shared by static and browser renderers. */
+/** SVG user-space coordinates. */
 data class SvgViewBox(val x: Float, val y: Float, val width: Float, val height: Float)
 
 data class SanitizedSvgDocument(
@@ -20,7 +20,13 @@ data class SanitizedSvgDocument(
     val width: Float?,
     val height: Float?,
     val viewBox: SvgViewBox?,
-    val requiresBrowser: Boolean,
+    /** The poster is normalized for native rendering. An optional timeline plays above it. */
+    val usesStaticSnapshot: Boolean,
+    val motion: SvgMotion? = null,
+    val rectAnimation: SvgRectAnimation? = null,
+    val typing: SvgTyping? = null,
+    val rasterMarkup: String = markup,
+    val timeline: SvgTimeline? = null,
 )
 
 /** 解析器创建的集合均为不可变快照，不保留第三方 DOM。 */
@@ -90,6 +96,40 @@ internal constructor(
             if (i - start == targetLen && raw.regionMatches(start, name, 0, targetLen)) return true
         }
         return false
+    }
+
+    /** Keep item identities and ordered-list numbering when virtualizing a large list. */
+    fun listChunks(limit: Int): List<HtmlElement> {
+        require(limit > 0)
+        if ((tag != "ol" && tag != "ul") || children.size <= limit) return listOf(this)
+        val items = children.filterIsInstance<HtmlElement>().filter { it.tag == "li" }
+        if (
+            items.size <= limit ||
+                children.any {
+                    if (it is HtmlText) it.text.isNotBlank() else (it as HtmlElement).tag != "li"
+                }
+        )
+            return listOf(this)
+        val reversed = attr("reversed") != null
+        var next = attr("start")?.toIntOrNull() ?: if (reversed) items.size else 1
+        return items.chunked(limit).mapIndexed { index, chunk ->
+            val attrs = attributes.toMutableMap()
+            if (tag == "ol") {
+                attrs["start"] = next.toString()
+                for (item in chunk) next =
+                    (item.attr("value")?.toIntOrNull() ?: next) + if (reversed) -1 else 1
+            }
+            if (index > 0) {
+                attrs.remove("id")
+                attrs.remove("data-fixture-id")
+            }
+            copy(
+                key = if (index == 0) key else "$key:list:$index",
+                attributes = attrs,
+                children = chunk,
+                semantic = if (index == 0) semantic else semantic.copy(anchorNames = emptyList()),
+            )
+        }
     }
 
     /** 适用于 code/pre/source；不会按视觉样式折叠空白或插入段落换行。 */

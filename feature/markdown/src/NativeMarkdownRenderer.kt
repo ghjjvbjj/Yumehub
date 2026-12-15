@@ -31,7 +31,7 @@ import org.koin.compose.koinInject
 
 val nativeMarkdownRenderer: MarkdownRenderer = NativeMarkdownRenderer
 
-/** 统一适配入口；正文、图片与 HTML 布局都由原生库排版，不再回落到 WebView。 */
+/** 正文与 HTML 布局由 Compose 排版。SVG 使用原生动画或 resvg 位图。 */
 internal object NativeMarkdownRenderer : MarkdownRenderer {
     @Composable
     override fun Render(

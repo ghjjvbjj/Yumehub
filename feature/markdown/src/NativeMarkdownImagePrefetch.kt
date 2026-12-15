@@ -27,7 +27,19 @@ import moe.yumeyuka.markdown.core.resolveSvgIntrinsicDimensions
 import okhttp3.OkHttpClient
 
 internal object NativeMarkdownImageMetaCache {
-    private val sources = LruCache<String, NativeMarkdownImageSource>(256)
+    // Charge at least 32 KiB per entry to retain the 256-entry upper bound for small images.
+    private val sources =
+        object : LruCache<String, NativeMarkdownImageSource>(8 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: NativeMarkdownImageSource): Int {
+                val doc = (value as? NativeMarkdownImageSource.Svg)?.document ?: return 32 * 1024
+                val poster = if (doc.rasterMarkup === doc.markup) 0 else doc.rasterMarkup.length * 2
+                val grid = doc.rectAnimation?.rects?.sumOf { 128 + it.frames.size * 48 } ?: 0
+                return maxOf(
+                    32 * 1024,
+                    doc.markup.length * 2 + poster + grid + (doc.timeline?.estimatedBytes ?: 0),
+                )
+            }
+        }
     private val resolvedUrls = LruCache<String, String>(256)
     private val bitmapSizes = LruCache<String, IntSize>(512)
 
@@ -197,7 +209,7 @@ internal object NativeMarkdownImageCoordinator {
 
 private const val InitialImagePrefetchCount = 8
 private const val BackgroundImagePrefetchCount = 24
-private const val InitialImageWaitTimeoutMs = 1_200L
+private const val InitialImageWaitTimeoutMs = 350L
 private const val PriorityPrefetchConcurrency = 6
 private const val BackgroundPrefetchConcurrency = 3
 
@@ -285,16 +297,18 @@ private suspend fun prefetchOneMarkdownImage(
         }
     when (source) {
         is NativeMarkdownImageSource.Svg -> {
-            if (!source.document.requiresBrowser) {
+            if (source.document.typing == null && source.document.rectAnimation == null) {
                 val dimensions = resolveSvgIntrinsicDimensions(source.document) ?: return
-                val pixels = svgPixelSize(dimensions.first, dimensions.second, density)
-                val cacheKey = svgCacheKey(source.document.markup, pixels)
-                if (SvgBitmapCache.get(cacheKey) == null) {
-                    withContext(Dispatchers.Default) {
-                        SvgBitmapCache.render(source.document.markup, pixels)?.let {
-                            SvgBitmapCache.put(cacheKey, it)
-                        }
-                    }
+                val pixels =
+                    svgPixelSize(
+                        dimensions.first,
+                        dimensions.second,
+                        density,
+                        appContext.resources.displayMetrics.widthPixels,
+                    )
+                SvgBitmapCache.load(source, pixels)
+                source.document.timeline?.scene?.let { scene ->
+                    SvgBitmapCache.background(source.contentHash, scene.background, pixels)
                 }
             }
         }

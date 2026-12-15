@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.resolveSvgIntrinsicDimensions
-import moe.yumeyuka.markdown.core.sanitizeSvgDocument
 
 /**
  * 内联 SVG 交给宿主的图片槽位解码：库只序列化已清洗的标记，不依赖具体图片客户端。
@@ -33,9 +32,9 @@ internal fun NativeHtmlSvg(
     onIntrinsicSize: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     val slot = context.slots.image
-    val document = remember(element) { element.svgMarkup()?.let(::sanitizeSvgDocument) }
-    val intrinsic = remember(document) { document?.let(::resolveSvgIntrinsicDimensions) }
-    if (slot == null || document == null) {
+    val markup = remember(element) { element.svgMarkup() }
+    val intrinsic = remember(element) { resolveSvgIntrinsicDimensions(element) }
+    if (slot == null || markup == null) {
         NativeHtmlFailure(
             element.key,
             if (slot == null) "SVG_SLOT_REQUIRED" else "SVG_MARKUP_UNSUPPORTED",
@@ -53,7 +52,7 @@ internal fun NativeHtmlSvg(
             width = intrinsic?.first,
             height = intrinsic?.second,
             inline = inline,
-            svg = document.markup,
+            svg = markup,
             onIntrinsicSize = onIntrinsicSize,
             onError = { message ->
                 context.actions.onError?.invoke(

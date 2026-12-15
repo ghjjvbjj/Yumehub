@@ -32,10 +32,14 @@ import moe.yumeyuka.yumehub.feature.home.HomePage
 import moe.yumeyuka.yumehub.feature.issuesearch.IssueSearchPage
 import moe.yumeyuka.yumehub.feature.issuesearch.IssueSearchRoute
 import moe.yumeyuka.yumehub.feature.notifications.NotificationsPage
+import moe.yumeyuka.yumehub.feature.profile.EditProfilePage
+import moe.yumeyuka.yumehub.feature.profile.EditProfileRoute
 import moe.yumeyuka.yumehub.feature.profile.FollowingPage
 import moe.yumeyuka.yumehub.feature.profile.FollowingRoute
 import moe.yumeyuka.yumehub.feature.profile.ProfilePage
 import moe.yumeyuka.yumehub.feature.profile.ProfileRoute
+import moe.yumeyuka.yumehub.feature.profile.SocialLinksPage
+import moe.yumeyuka.yumehub.feature.profile.SocialLinksRoute
 import moe.yumeyuka.yumehub.feature.profile.UserProfilePage
 import moe.yumeyuka.yumehub.feature.profile.UserProfileRoute
 import moe.yumeyuka.yumehub.feature.profilecollections.ProfileCollectionsPage
@@ -276,6 +280,8 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                     },
                 )
             is DiscoveryRoute -> DiscoveryPage(route, args.currentLogin, openRepository)
+            EditProfileRoute -> EditProfilePage { openRoute(SocialLinksRoute) }
+            SocialLinksRoute -> SocialLinksPage()
             ProfileRoute ->
                 ProfilePage(
                     accounts = args.accounts.collectAsStateWithLifecycle().value,
@@ -285,6 +291,7 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                     onSwitchAccount = { login ->
                         if (canNavigate() && canNavigateBack()) latestArgs.onSwitchAccount(login)
                     },
+                    onEditProfile = { openRoute(EditProfileRoute) },
                     onOpenSettings = { openRoute(SettingsRoute) },
                     onOpenFollowing = { openRoute(FollowingRoute(args.currentLogin)) },
                     onOpenRepositories = openProfileRepositories,

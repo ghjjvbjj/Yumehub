@@ -10,8 +10,10 @@ import moe.yumeyuka.yumehub.feature.commitdetail.CommitDetailRoute
 import moe.yumeyuka.yumehub.feature.discovery.DiscoveryRoute
 import moe.yumeyuka.yumehub.feature.discussiondetail.DiscussionDetailRoute
 import moe.yumeyuka.yumehub.feature.issuesearch.IssueSearchRoute
+import moe.yumeyuka.yumehub.feature.profile.EditProfileRoute
 import moe.yumeyuka.yumehub.feature.profile.FollowingRoute
 import moe.yumeyuka.yumehub.feature.profile.ProfileRoute
+import moe.yumeyuka.yumehub.feature.profile.SocialLinksRoute
 import moe.yumeyuka.yumehub.feature.profile.UserProfileRoute
 import moe.yumeyuka.yumehub.feature.profilecollections.ProfileCollectionsRoute
 import moe.yumeyuka.yumehub.feature.pullrequestcommits.PullRequestCommitsRoute
@@ -37,6 +39,8 @@ private fun AppRoute.arguments(): Bundle? {
     fun repo(type: String, owner: String, name: String, vararg args: Pair<String, Any?>) =
         bundleOf("type" to type, "owner" to owner, "name" to name, *args)
     return when (this) {
+        SocialLinksRoute -> bundleOf("type" to "social-links")
+        EditProfileRoute -> bundleOf("type" to "edit-profile")
         ProfileRoute -> bundleOf("type" to "profile")
         SettingsRoute -> bundleOf("type" to "settings")
         MyRepositoriesRoute -> bundleOf("type" to "repos")
@@ -133,6 +137,8 @@ private fun Bundle.route(): AppRoute? {
     fun number() = getInt("number")
     fun kind() = CollaborationKind.valueOf(text("kind"))
     return when (getString("type")) {
+        "social-links" -> SocialLinksRoute
+        "edit-profile" -> EditProfileRoute
         "profile" -> ProfileRoute
         "settings" -> SettingsRoute
         "repos" -> MyRepositoriesRoute

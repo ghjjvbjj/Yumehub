@@ -145,7 +145,7 @@ private class ParseSession(private val options: HtmlParseOptions) {
                         continue
                     }
                     val inSvg = parentInSvg || tag == "svg"
-                    if (inSvg && !isAllowedSvgTag(tag)) {
+                    if (inSvg && !isAllowedSvgTag(normalizeSvgTag(node))) {
                         node.remove()
                         continue
                     }
@@ -603,6 +603,15 @@ internal fun sanitizeSvgAttributes(element: Element) {
         element.removeAttr(attribute.key)
         if (keep) element.attr(canonicalAttribute(name), value)
     }
+}
+
+/** Preserve the painted subtree and inherited transforms, never the navigation target. */
+internal fun normalizeSvgTag(element: Element): String {
+    if (element.normalName() == "a") {
+        element.tagName("g")
+        element.removeAttr("href").removeAttr("xlink:href").removeAttr("target")
+    }
+    return element.normalName()
 }
 
 internal fun isAllowedSvgTag(tag: String): Boolean = tag in SvgElementTags

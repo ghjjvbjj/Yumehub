@@ -5,6 +5,8 @@ import org.koin.dsl.module
 
 val profileFeatureModule = module {
     viewModel { ProfileViewModel(get()) }
+    viewModel { EditProfileViewModel(get()) }
+    viewModel { SocialLinksViewModel(get()) }
     viewModel { (login: String) -> FollowViewModel(get(), login, get()) }
     viewModel { parameters ->
         UserProfileViewModel(

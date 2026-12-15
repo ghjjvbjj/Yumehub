@@ -70,7 +70,8 @@ internal fun NativeHtmlTable(
                     ?: constraints.minWidth
             Layout(
                 modifier =
-                    Modifier.horizontalScroll(scrollState)
+                    Modifier.markdownScrollIndicator(scrollState, style.palette.textSecondary)
+                        .horizontalScroll(scrollState)
                         .semantics {
                             collectionInfo = CollectionInfo(grid.rows.size, grid.columnCount)
                         }

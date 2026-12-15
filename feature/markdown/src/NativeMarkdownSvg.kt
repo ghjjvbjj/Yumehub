@@ -1,56 +1,104 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.hashsequence.coilresvg.SvgRenderer
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.compose.NativeHtmlImageRequest
-import moe.yumeyuka.markdown.core.SanitizedSvgDocument
+import moe.yumeyuka.markdown.compose.NativeSvgMotion
+import moe.yumeyuka.markdown.compose.NativeSvgRectAnimation
+import moe.yumeyuka.markdown.compose.NativeSvgScene
+import moe.yumeyuka.markdown.compose.NativeSvgTyping
+import moe.yumeyuka.markdown.core.SvgTimeline
 import moe.yumeyuka.markdown.core.resolveSvgIntrinsicDimensions
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.RetainVisibleMarkdownCard
 
 internal object SvgBitmapCache {
     private val bitmaps =
-        object : LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
+        object : LruCache<String, ImageBitmap>(20 * 1024 * 1024) {
             override fun sizeOf(key: String, value: ImageBitmap): Int =
                 value.width * value.height * 4
         }
 
     fun get(key: String): ImageBitmap? = bitmaps.get(key)
 
-    fun render(markup: String, pixels: SvgPixelSize): ImageBitmap? =
+    // Prefetch and display may request the same bitmap concurrently. Bound peak native memory
+    // and recheck the LRU after acquiring a stripe. No per-document jobs survive cancellation.
+    private val renders = Semaphore(2)
+    private val locks = Array(32) { Mutex() }
+
+    suspend fun load(source: NativeMarkdownImageSource.Svg, pixels: SvgPixelSize): ImageBitmap? {
+        return load(
+            svgCacheKeyFromHash(source.contentHash, pixels),
+            source.document.rasterMarkup,
+            pixels,
+        )
+    }
+
+    suspend fun background(hash: String, markup: String, pixels: SvgPixelSize) =
+        load("bg:" + svgCacheKeyFromHash(hash, pixels), markup, pixels)
+
+    private suspend fun load(key: String, markup: String, pixels: SvgPixelSize): ImageBitmap? {
+        get(key)?.let {
+            return it
+        }
+        return locks[key.hashCode() and locks.lastIndex].withLock {
+            get(key)
+                ?: renders.withPermit {
+                    withContext(Dispatchers.Default) {
+                        render(markup, pixels)?.also {
+                            it.prepareToDraw()
+                            bitmaps.put(key, it)
+                        }
+                    }
+                }
+        }
+    }
+
+    suspend fun frame(timeline: SvgTimeline, elapsed: Long, pixels: SvgPixelSize): ImageBitmap? =
+        renders.withPermit {
+            withContext(Dispatchers.Default) { render(timeline.markupAt(elapsed), pixels) }
+        }
+
+    private fun render(markup: String, pixels: SvgPixelSize): ImageBitmap? =
         try {
             SvgRenderer.fromData(markup.toByteArray(Charsets.UTF_8)).use { renderer ->
                 // render(w,h) scales the parsed tree to exactly these pixels, not by a density
@@ -68,10 +116,6 @@ internal object SvgBitmapCache {
         } catch (_: Exception) {
             null
         }
-
-    fun put(key: String, bitmap: ImageBitmap) {
-        bitmaps.put(key, bitmap)
-    }
 }
 
 private sealed interface SvgRenderState {
@@ -86,9 +130,11 @@ private sealed interface SvgRenderState {
 internal fun NativeMarkdownSvgImage(
     request: NativeHtmlImageRequest,
     modifier: Modifier,
-    document: SanitizedSvgDocument,
+    source: NativeMarkdownImageSource.Svg,
     isCurrentDocument: () -> Boolean,
+    mediaActive: () -> Boolean,
 ) {
+    val document = source.document
     if (!isCurrentDocument()) return
     val strings = LocalAppStrings.current
     val currentDocument by rememberUpdatedState(isCurrentDocument)
@@ -115,44 +161,27 @@ internal fun NativeMarkdownSvgImage(
         return
     }
     var intrinsicReported by remember(document) { mutableStateOf(false) }
-    var useBrowserFallback by remember(document) { mutableStateOf(false) }
-    if (document.requiresBrowser || useBrowserFallback) {
-        var browserFailed by remember(document) { mutableStateOf(false) }
-        if (browserFailed) {
-            LaunchedEffect(document) {
-                if (currentDocument())
-                    latestRequest.onError?.invoke(strings.Markdown.ImageLoadFailed)
-            }
-            SvgFallbackText(request, modifier, strings.Markdown.ImageLoadFailed)
-            return
-        }
+    if (document.rectAnimation != null || document.typing != null) {
         LaunchedEffect(document) {
-            if (currentDocument() && !intrinsicReported) {
-                intrinsicReported = true
+            if (currentDocument())
                 latestRequest.onIntrinsicSize?.invoke(
                     svgBoundarySize(dimensions.first),
                     svgBoundarySize(dimensions.second),
                 )
-            }
         }
-        val isDark = GlasmioTheme.colors.isDark
-        key(document, isDark) {
-            NativeMarkdownAnimatedSvg(
-                document = document,
-                cssWidth = dimensions.first,
-                cssHeight = dimensions.second,
-                dark = isDark,
-                modifier = modifier,
-            ) {
-                browserFailed = true
-            }
+        document.rectAnimation?.let {
+            NativeSvgRectAnimation(it, request.alt, mediaActive(), modifier)
         }
+        document.typing?.let { NativeSvgTyping(it, request.alt, mediaActive(), modifier) }
         return
     }
     val density = LocalDensity.current.density
+    val windowWidth = LocalWindowInfo.current.containerSize.width
     val pixels =
-        remember(dimensions, density) { svgPixelSize(dimensions.first, dimensions.second, density) }
-    val contentHash = remember(document) { svgContentHash(document.markup) }
+        remember(dimensions, density, windowWidth) {
+            svgPixelSize(dimensions.first, dimensions.second, density, windowWidth)
+        }
+    val contentHash = source.contentHash
     val cacheKey = remember(contentHash, pixels) { svgCacheKeyFromHash(contentHash, pixels) }
     // A new pixel target must not briefly expose the previous document's bitmap or failure.
     key(cacheKey) {
@@ -166,13 +195,7 @@ internal fun NativeMarkdownSvgImage(
                     value = initialRender
                     return@produceState
                 }
-                val bitmap =
-                    SvgBitmapCache.get(cacheKey)
-                        ?: withContext(Dispatchers.Default) {
-                            SvgBitmapCache.render(document.markup, pixels)?.also {
-                                SvgBitmapCache.put(cacheKey, it)
-                            }
-                        }
+                val bitmap = SvgBitmapCache.load(source, pixels)
                 value = bitmap?.let(SvgRenderState::Ready) ?: SvgRenderState.Failed
             }
         LaunchedEffect(rendered) {
@@ -186,132 +209,138 @@ internal fun NativeMarkdownSvgImage(
                             svgBoundarySize(dimensions.second),
                         )
                     }
-                SvgRenderState.Failed -> useBrowserFallback = true
+                SvgRenderState.Failed ->
+                    latestRequest.onError?.invoke(strings.Markdown.ImageLoadFailed)
                 SvgRenderState.Loading -> Unit
             }
         }
         when (val image = rendered) {
-            is SvgRenderState.Ready ->
-                Image(image.bitmap, request.alt, modifier, contentScale = ContentScale.Fit)
-            SvgRenderState.Failed -> Unit
-            SvgRenderState.Loading -> Unit
+            is SvgRenderState.Ready -> {
+                val motion = document.motion
+                val timeline = document.timeline
+                if (timeline != null) {
+                    TimelineImage(
+                        timeline,
+                        contentHash,
+                        image.bitmap,
+                        request.alt,
+                        mediaActive(),
+                        modifier.aspectRatio(dimensions.first / dimensions.second),
+                    )
+                } else if (motion == null)
+                    Image(
+                        image.bitmap,
+                        request.alt,
+                        modifier.aspectRatio(dimensions.first / dimensions.second),
+                        contentScale = ContentScale.Fit,
+                    )
+                else NativeSvgMotion(image.bitmap, request.alt, motion, mediaActive(), modifier)
+            }
+            SvgRenderState.Failed ->
+                SvgFallbackText(request, modifier, strings.Markdown.ImageLoadFailed)
+            SvgRenderState.Loading ->
+                Box(modifier.aspectRatio(dimensions.first / dimensions.second))
         }
     }
 }
 
 @Composable
 private fun SvgFallbackText(request: NativeHtmlImageRequest, modifier: Modifier, failure: String) {
-    BasicText(request.alt ?: failure, modifier, style = GlasmioTheme.textStyles.footnote)
+    BasicText(
+        request.alt?.takeIf { it.isNotBlank() } ?: failure,
+        modifier,
+        style = GlasmioTheme.textStyles.footnote,
+    )
 }
 
-/** 仅展示动态 SVG，不截获触摸，确保页面滚动、横滑和外层链接点击正常透传。 */
-private class NonInteractiveSvgWebView(context: Context) : WebView(context) {
-    override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
-
-    override fun onTouchEvent(event: MotionEvent?): Boolean = false
-}
-
-/** Only browser-required SVG enters this isolated, non-interactive view. */
+/**
+ * Keep one transient frame per visible image. Skip missed ticks and reuse the full-size poster at
+ * rest.
+ */
 @Composable
-private fun NativeMarkdownAnimatedSvg(
-    document: SanitizedSvgDocument,
-    cssWidth: Float,
-    cssHeight: Float,
-    dark: Boolean,
+private fun TimelineImage(
+    timeline: SvgTimeline,
+    hash: String,
+    poster: ImageBitmap,
+    alt: String?,
+    active: Boolean,
     modifier: Modifier,
-    onError: () -> Unit,
 ) {
-    // 固定当前 LazyColumn 条目，滑出视口时不摘除或销毁 WebView，滑回时无缝继续播放且不白屏。
-    RetainVisibleMarkdownCard(visibleAndReady = true)
-    val html =
-        remember(document, cssWidth, cssHeight, dark) {
-            svgViewportHtml(document.markup, cssWidth, cssHeight, dark)
-        }
-    val latestError by rememberUpdatedState(onError)
-    AndroidView(
-        factory = { context ->
-            NonInteractiveSvgWebView(context).apply {
-                layoutParams =
-                    ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
+    var visible by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    var finished by remember { mutableStateOf(false) }
+    var vector by remember { mutableStateOf<NativeSvgScene?>(null) }
+    LaunchedEffect(active, visible) {
+        if (!active || !visible || finished) return@LaunchedEffect
+        val w = poster.width.toFloat()
+        val h = poster.height.toFloat()
+        val target = svgPixelSize(w, h, minOf(1f, 1024f / maxOf(w, h)))
+        val scene = timeline.scene
+        if (scene != null && vector == null) {
+            val prepared = withContext(Dispatchers.Default) { NativeSvgScene.prepare(scene) }
+            if (prepared != null) {
+                val background =
+                    SvgBitmapCache.background(
+                        hash,
+                        scene.background,
+                        SvgPixelSize(poster.width, poster.height),
                     )
-                // 使用独立硬件离屏纹理层，既保持 Chromium GPU 动效正常渲染，又避免原始
-                // WebViewFunctor 与页面玻璃背景采样（LayerBackdrop / RenderEffect）冲突闪烁。
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                settings.apply {
-                    javaScriptEnabled = false
-                    javaScriptCanOpenWindowsAutomatically = false
-                    blockNetworkLoads = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    domStorageEnabled = false
-                    setSupportMultipleWindows(false)
-                    setSupportZoom(false)
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                    textZoom = 100
-                    minimumFontSize = 1
-                    minimumLogicalFontSize = 1
-                    layoutAlgorithm = android.webkit.WebSettings.LayoutAlgorithm.NORMAL
-                    useWideViewPort = false
-                    loadWithOverviewMode = false
-                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                if (background != null) {
+                    frame = background
+                    vector = prepared
                 }
-                webViewClient =
-                    object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean = true
-
-                        @Deprecated("Legacy WebView callback")
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            url: String?,
-                        ): Boolean = true
-
-                        override fun onReceivedError(
-                            view: WebView?,
-                            request: WebResourceRequest,
-                            error: WebResourceError?,
-                        ) {
-                            if (request.isForMainFrame) latestError()
-                        }
-
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest,
-                        ): WebResourceResponse? {
-                            // The document itself must load; data fonts and images are the
-                            // only surviving subresources. Never navigate SVG links.
-                            if (request.isForMainFrame) return null
-                            if (request.url.scheme == "data") return null
-                            return WebResourceResponse(
-                                "text/plain",
-                                "utf-8",
-                                ByteArrayInputStream(byteArrayOf()),
-                            )
-                        }
-                    }
-                isVerticalScrollBarEnabled = false
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                isFocusable = false
-                isFocusableInTouchMode = false
-                isClickable = false
-                isLongClickable = false
-                isScrollContainer = false
-                isNestedScrollingEnabled = false
-                // Exactly one initial load; AndroidView.update must not rewind animation.
-                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
-        },
-        modifier = modifier,
-        onRelease = { web ->
-            web.stopLoading()
-            web.destroy()
-        },
+        }
+        val start = withFrameMillis { it } - elapsed
+        while (elapsed < timeline.durationMillis) {
+            if (vector == null) frame = SvgBitmapCache.frame(timeline, elapsed, target) ?: break
+            elapsed = withFrameMillis { it } - start
+        }
+        finished = true
+        frame = null
+        vector = null
+    }
+    Image(
+        poster,
+        alt,
+        modifier
+            .clipToBounds()
+            .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+            .drawWithContent {
+                val current = frame
+                if (current != null) {
+                    val scale = minOf(size.width / current.width, size.height / current.height)
+                    val w = (current.width * scale).roundToInt()
+                    val h = (current.height * scale).roundToInt()
+                    drawImage(
+                        current,
+                        dstOffset =
+                            IntOffset(
+                                ((size.width - w) / 2).roundToInt(),
+                                ((size.height - h) / 2).roundToInt(),
+                            ),
+                        dstSize = IntSize(w, h),
+                    )
+                    val commands = vector
+                    val box = timeline.scene?.viewport
+                    if (commands != null && box != null)
+                        drawIntoCanvas { c ->
+                            val canvas = c.nativeCanvas
+                            val saved = canvas.save()
+                            val factor = minOf(size.width / box.width, size.height / box.height)
+                            canvas.translate(
+                                (size.width - box.width * factor) / 2,
+                                (size.height - box.height * factor) / 2,
+                            )
+                            canvas.scale(factor, factor)
+                            canvas.translate(-box.x, -box.y)
+                            canvas.clipRect(box.x, box.y, box.x + box.width, box.y + box.height)
+                            commands.draw(canvas, elapsed)
+                            canvas.restoreToCount(saved)
+                        }
+                } else if (finished || !active) drawContent()
+            },
+        contentScale = ContentScale.Fit,
     )
 }

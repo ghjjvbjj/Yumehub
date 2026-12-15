@@ -9,6 +9,35 @@ import kotlin.test.assertTrue
 
 class SvgDocumentParserTest {
     @Test
+    fun linkedSponsorImagesKeepTheirGraphicsButNotTheLink() {
+        val images =
+            (1..38).joinToString("") {
+                """<a href="https://example.org/$it" transform="translate($it 0)"><image width="5" height="5" xlink:href="data:image/png;base64,AAAA"/></a>"""
+            }
+        val doc =
+            assertNotNull(sanitizeSvgDocument("""<svg width="800" height="1020">$images</svg>"""))
+        assertEquals(38, Regex("<image ").findAll(doc.markup).count())
+        assertEquals(38, Regex("data:image/png").findAll(doc.markup).count())
+        assertTrue(doc.markup.contains("translate(38 0)"))
+        assertFalse(doc.markup.contains("example.org"))
+        assertFalse(doc.usesStaticSnapshot)
+    }
+
+    @Test
+    fun inlineSvgAnchorsPreserveGeometryAndOuterHtmlLinks() {
+        val doc =
+            GithubHtmlParser.parse(
+                """<p><a href="https://example.org/"><svg viewBox="0 0 20 20"><a href="#item"><rect width="12" height="12"/></a></svg></a></p>""",
+            )
+        val outer = (doc.children.single() as HtmlElement).children.single() as HtmlElement
+        assertEquals("a", outer.tag)
+        val group = (outer.children.single() as HtmlElement).children.single() as HtmlElement
+        assertEquals("g", group.tag)
+        assertNull(group.attr("href"))
+        assertEquals("rect", (group.children.single() as HtmlElement).tag)
+    }
+
+    @Test
     fun preservesTextPlacementAndLocalDefinitions() {
         val document =
             assertNotNull(
@@ -42,7 +71,7 @@ class SvgDocumentParserTest {
         assertTrue(document.markup.contains("12px"), document.markup)
         assertTrue(document.markup.contains("letter-spacing"), document.markup)
         assertTrue(document.markup.contains("data:font/woff2"), document.markup)
-        assertTrue(document.requiresBrowser)
+        assertTrue(document.usesStaticSnapshot)
     }
 
     @Test
@@ -66,12 +95,12 @@ class SvgDocumentParserTest {
                 ),
             )
         assertEquals(SvgViewBox(0f, 0f, 40f, 20f), document.viewBox)
-        assertFalse(document.requiresBrowser)
+        assertFalse(document.usesStaticSnapshot)
         assertTrue(document.markup.contains("fill: red"))
     }
 
     @Test
-    fun smilSetAndAnimateRequireBrowser() {
+    fun smilSetAndAnimateUseStaticSnapshot() {
         for (animation in
             listOf(
                 "<set attributeName=\"opacity\" to=\"0\"/>",
@@ -83,16 +112,16 @@ class SvgDocumentParserTest {
                         "<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\">$animation</rect></svg>",
                     ),
                 )
-            assertTrue(document.requiresBrowser)
+            assertTrue(document.usesStaticSnapshot)
         }
     }
 
     @Test
-    fun keyframesAndEmbeddedFontRequireBrowserButRemoteFontDoesNotSurvive() {
+    fun keyframesAndEmbeddedFontUseStaticSnapshotButRemoteFontDoesNotSurvive() {
         val source =
             """<svg viewBox="0 0 10 10"><style>@keyframes pulse { from { opacity: 0 } to { opacity: 1 } } .x { animation: pulse 1s; background-image: url(https://bad); } @font-face { font-family: Embedded; src: url(data:font/woff2;base64,d09GMg==) } @font-face { font-family: Remote; src: url(https://bad/font.woff2) }</style><text class="x" onclick="bad()">Hi</text><script>bad()</script></svg>"""
         val document = assertNotNull(sanitizeSvgDocument(source))
-        assertTrue(document.requiresBrowser)
+        assertTrue(document.usesStaticSnapshot)
         assertTrue(document.markup.contains("@keyframes pulse"))
         assertTrue(document.markup.contains("data:font/woff2"), document.markup)
         assertFalse(document.markup.contains("https://bad"))
@@ -194,7 +223,7 @@ class SvgDocumentParserTest {
         assertFalse("onload" in document.markup)
         assertFalse("content:" in document.markup)
         assertTrue("font-size: 12px" in document.markup)
-        assertTrue(document.requiresBrowser)
+        assertTrue(document.usesStaticSnapshot)
         assertEquals(document, sanitizeSvgDocument(document.markup))
     }
 
@@ -253,7 +282,7 @@ class SvgDocumentParserTest {
                     ),
                 )
             assertFalse("@font-face" in document.markup, document.markup.take(200))
-            assertFalse(document.requiresBrowser)
+            assertFalse(document.usesStaticSnapshot)
         }
     }
 
@@ -328,12 +357,12 @@ class SvgDocumentParserTest {
     }
 
     @Test
-    fun preservesDynamicCssCombinatorsVariablesMediaAndRequiresBrowser() {
+    fun preservesDynamicCssCombinatorsVariablesMediaAndUsesStaticSnapshot() {
         val source =
             "\uFEFF" +
                 """<svg viewBox="0 0 200 60"><style>:root { --accent: #39d353; } g > rect:nth-child(2n) { fill: var(--accent); transform-origin: center; animation: wave 2s ease infinite; } @media (prefers-color-scheme: dark) { :root { --accent: #56d364; } } @keyframes wave { 0% { transform: scale(1); } 100% { transform: scale(1.1); } }</style><g><rect width="10" height="10"/><rect x="12" width="10" height="10"/></g></svg>"""
         val document = assertNotNull(sanitizeSvgDocument(source))
-        assertTrue(document.requiresBrowser)
+        assertTrue(document.usesStaticSnapshot)
         assertTrue("--accent" in document.markup, document.markup)
         assertTrue("var(--accent)" in document.markup, document.markup)
         assertTrue("nth-child(2n)" in document.markup, document.markup)
@@ -347,7 +376,7 @@ class SvgDocumentParserTest {
         val source =
             """<svg viewBox="0 0 400 100"><foreignObject width="400" height="100"><div xmlns="http://www.w3.org/1999/xhtml" class="banner" onclick="bad()"><style>.banner > h1 { animation: glow 2s infinite; } @keyframes glow { from { opacity: 0.5; } to { opacity: 1; } }</style><h1>Hello</h1><script>alert(1)</script><iframe src="https://bad"/><img src="https://bad/a.png"/></div></foreignObject></svg>"""
         val document = assertNotNull(sanitizeSvgDocument(source))
-        assertTrue(document.requiresBrowser)
+        assertTrue(document.usesStaticSnapshot)
         assertTrue("<foreignObject" in document.markup, document.markup)
         assertTrue("xmlns=\"http://www.w3.org/1999/xhtml\"" in document.markup, document.markup)
         assertTrue("<h1>Hello</h1>" in document.markup, document.markup)
@@ -384,5 +413,27 @@ class SvgDocumentParserTest {
             "https://raw.githubusercontent.com/owner/repo/refs/heads/main/docs/logo.png",
             img.attr("src"),
         )
+    }
+
+    @Test
+    fun simpleMotionCanReuseOneBitmapButMixedLayersRequireFullRendering() {
+        fun motion(animation: String, extra: String = "") =
+            assertNotNull(
+                sanitizeSvgDocument(
+                    """<svg viewBox="0 0 100 100"><g><path d="M5 5L10 20"/>$animation</g>$extra</svg>""",
+                ),
+            )
+        val rotate =
+            """<animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="1.5s" repeatCount="indefinite"/>"""
+        val spin = assertNotNull(motion(rotate).motion)
+        assertEquals(360f, spin.rotation)
+        assertEquals(1500L, spin.durationMillis)
+        assertEquals(.5f, spin.pivotX)
+        val fade =
+            """<animate attributeName="opacity" from="0" to="1" dur="500ms" repeatCount="indefinite"/>"""
+        assertEquals(0f, motion(fade).motion?.startAlpha)
+        assertTrue(motion(fade, "<rect width='50' height='20'/>").usesStaticSnapshot)
+        assertTrue(motion(fade.replace("500ms", "0s")).usesStaticSnapshot)
+        assertTrue(motion(fade.replace("indefinite", "3")).usesStaticSnapshot)
     }
 }

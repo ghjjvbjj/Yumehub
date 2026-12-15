@@ -141,7 +141,7 @@ internal fun NativeHtmlText(
                 },
         )
     val maxLines =
-        if (context.inCode && preserveWhitespace) {
+        if (context.inCode && preserveWhitespace && !context.wrapCode) {
             val raw = content.text.text
             (raw.count { it == '\n' } + if (raw.endsWith('\n')) 0 else 1).coerceAtLeast(1)
         } else Int.MAX_VALUE
@@ -166,7 +166,7 @@ internal fun NativeHtmlText(
             text = content.text,
             modifier = modifier.then(pillModifier).bringIntoViewRequester(requester),
             style = textStyle,
-            softWrap = !context.inCode,
+            softWrap = !context.inCode || context.wrapCode,
             maxLines = maxLines,
             onTextLayout =
                 if (content.pills.isNotEmpty()) { layout -> pillLayout = layout } else null,
@@ -399,7 +399,7 @@ internal fun NativeHtmlText(
                     .bringIntoViewRequester(requester),
             style = paragraphStyle,
             inlineContent = inlineContent,
-            softWrap = !context.inCode,
+            softWrap = !context.inCode || context.wrapCode,
             maxLines = maxLines,
             onTextLayout = { layout ->
                 if (content.pills.isNotEmpty()) pillLayout = layout
@@ -916,7 +916,7 @@ private fun inlineObjectSize(
                 ?: if (item.kind == InlineObjectKind.MEDIA) availableWidth else fontSize
         val fittedWidth = width.coerceIn(1.dp, availableWidth.coerceAtLeast(1.dp))
         val height =
-            heightAttribute
+            constrainedImageHeight(width, heightAttribute, fittedWidth)
                 ?: ratio?.let { fittedWidth / it }
                 ?: if (item.kind == InlineObjectKind.MEDIA) fittedWidth * (9f / 16f) else fontSize
         fittedWidth to height.coerceAtLeast(1.dp)

@@ -93,35 +93,48 @@ fun sanitizeSvgDocument(source: String): SanitizedSvgDocument? {
     val session = SvgSanitizeSession()
     session.sanitizeSubtree(root)
     root.attr("xmlns", "http://www.w3.org/2000/svg")
-    val styles =
-        root
-            .attr("style")
-            .split(';')
-            .mapNotNull { declaration ->
-                val separator = declaration.indexOf(':')
-                if (separator < 0) null
-                else
-                    declaration.substring(0, separator).trim() to
-                        declaration.substring(separator + 1).trim()
-            }
-            .toMap()
+    val styles = root.attr("style").properties()
     val width = svgLength(styles["width"] ?: root.attr("width"))
     val height = svgLength(styles["height"] ?: root.attr("height"))
     val viewBox = parseSvgViewBox(root.attr("viewBox"))
     val markup = root.outerHtml()
     if (markup.exceedsUtf8Limit(MaxSvgBytes)) return null
-    return SanitizedSvgDocument(markup, width, height, viewBox, session.browserRequired)
+    val motion =
+        if (session.hasDynamicFeatures) nativeSvgMotion(root, width, height, viewBox) else null
+    val rects =
+        if (session.hasDynamicFeatures && motion == null) nativeRectAnimation(root, viewBox)
+        else null
+    val typing =
+        if (session.hasDynamicFeatures && motion == null && rects == null)
+            nativeSvgTyping(root, viewBox)
+        else null
+    val snapshot = session.hasDynamicFeatures && motion == null && rects == null && typing == null
+    val compiler = if (snapshot) SvgTimelineCompiler().apply { collect(root) } else null
+    val raster = if (snapshot) nativeSvgSnapshot(root) else markup
+    if (raster.exceedsUtf8Limit(MaxSvgBytes)) return null
+    return SanitizedSvgDocument(
+        markup,
+        width,
+        height,
+        viewBox,
+        snapshot,
+        motion,
+        rects,
+        typing,
+        raster,
+        compiler?.finish(root, raster),
+    )
 }
 
 private class SvgSanitizeSession {
-    var browserRequired = false
+    var hasDynamicFeatures = false
 
     fun sanitizeSubtree(root: Element) {
         val pending = ArrayDeque<Element>()
         pending.add(root)
         while (pending.isNotEmpty()) {
             val element = pending.removeLast()
-            val tag = element.normalName()
+            val tag = normalizeSvgTag(element)
             if (tag == "foreignobject") {
                 sanitizeSvgAttributes(element)
                 sanitizeForeignHtmlChildren(element)
@@ -130,7 +143,7 @@ private class SvgSanitizeSession {
                 if (!hasContent) {
                     element.remove()
                 } else {
-                    browserRequired = true
+                    hasDynamicFeatures = true
                 }
                 continue
             }
@@ -145,11 +158,9 @@ private class SvgSanitizeSession {
                 continue
             }
             if (
-                tag.startsWith("animate") ||
-                    tag == "set" ||
-                    requiresBrowserForStyle(element.attr("style"))
+                tag.startsWith("animate") || tag == "set" || hasDynamicStyle(element.attr("style"))
             ) {
-                browserRequired = true
+                hasDynamicFeatures = true
             }
             enqueueChildren(element.childNodes().toList(), pending)
         }
@@ -182,8 +193,8 @@ private class SvgSanitizeSession {
                 continue
             }
             sanitizeForeignHtmlAttributes(element)
-            if (requiresBrowserForStyle(element.attr("style"))) {
-                browserRequired = true
+            if (hasDynamicStyle(element.attr("style"))) {
+                hasDynamicFeatures = true
             }
             enqueueChildren(element.childNodes().toList(), pending)
         }
@@ -212,7 +223,7 @@ private class SvgSanitizeSession {
                     val declarations = sanitizeSvgFontFace(body)
                     if (declarations.isNotBlank()) {
                         out.append("@font-face {").append(declarations).append("} ")
-                        browserRequired = true
+                        hasDynamicFeatures = true
                     }
                 }
                 selector.matches(SvgMediaQuery) &&
@@ -220,7 +231,7 @@ private class SvgSanitizeSession {
                     val nested = sanitizeCss(body)
                     if (nested.isNotBlank()) {
                         out.append(selector).append(" {").append(nested).append("} ")
-                        browserRequired = true
+                        hasDynamicFeatures = true
                     }
                 }
                 selector.matches(SvgKeyframesPattern) -> {
@@ -233,14 +244,14 @@ private class SvgSanitizeSession {
                     }
                     if (frames.isNotEmpty()) {
                         out.append(selector).append(" {").append(frames).append("} ")
-                        browserRequired = true
+                        hasDynamicFeatures = true
                     }
                 }
                 isAllowedSvgSelector(selector) -> {
                     val declarations = cleanStyle(body, svg = true)
                     if (declarations.isNotBlank()) {
                         out.append(selector).append(" {").append(declarations).append("} ")
-                        if (requiresBrowserForStyle(declarations)) browserRequired = true
+                        if (hasDynamicStyle(declarations)) hasDynamicFeatures = true
                     }
                 }
             }
@@ -274,12 +285,12 @@ private fun sanitizeForeignHtmlAttributes(element: Element) {
     }
 }
 
-private fun requiresBrowserForStyle(declarations: String): Boolean =
-    declarations.isNotEmpty() && BrowserCssFeatures.containsMatchIn(declarations)
+private fun hasDynamicStyle(declarations: String): Boolean =
+    declarations.isNotEmpty() && DynamicCssFeatures.containsMatchIn(declarations)
 
-private val BrowserCssFeatures =
+private val DynamicCssFeatures =
     Regex(
-        "(?:^|;)\\s*(?:animation(?:-|:)|--[A-Za-z0-9_-]+\\s*:|transform-origin\\s*:|transform-box\\s*:|mix-blend-mode\\s*:|filter\\s*:)|var\\s*\\(",
+        "(?:^|;)\\s*(?:font:|animation(?:-|:)|--[A-Za-z0-9_-]+\\s*:|transform-origin\\s*:|transform-box\\s*:|mix-blend-mode\\s*:|filter\\s*:)|var\\s*\\(",
         RegexOption.IGNORE_CASE,
     )
 
@@ -377,7 +388,7 @@ private fun validateSvgTree(root: Element): Boolean {
  * Quotes and balanced braces delimit rules; unsupported statement at-rules cannot eat the next
  * rule.
  */
-private fun svgCssBlocks(css: String): Sequence<Pair<String, String>> = sequence {
+internal fun svgCssBlocks(css: String): Sequence<Pair<String, String>> = sequence {
     var pos = 0
     while (pos < css.length) {
         var start = pos
@@ -500,7 +511,7 @@ internal fun stripSvgCssComments(css: String): String {
     return out.toString()
 }
 
-private fun svgLength(value: String): Float? {
+internal fun svgLength(value: String): Float? {
     val match =
         SvgLengthPattern.matchEntire(value.trim().removeSuffix("!important").trim()) ?: return null
     val scale =
@@ -518,7 +529,7 @@ private fun svgLength(value: String): Float? {
     }
 }
 
-private fun parseSvgViewBox(value: String): SvgViewBox? {
+internal fun parseSvgViewBox(value: String): SvgViewBox? {
     val tokens = value.trim().split(SvgViewBoxSeparator)
     if (tokens.size != 4) return null
     val numbers = tokens.map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: return null }

@@ -187,13 +187,13 @@ internal fun NativeHtmlImage(
                 element.nativeHtmlCssLength("width", maxWidth, context.textStyle.fontSize, density)
             val heightAttribute =
                 element.nativeHtmlCssLength("height", maxWidth, context.textStyle.fontSize, density)
-            var width =
+            val unconstrainedWidth =
                 widthAttribute
                     ?: heightAttribute?.let { height -> naturalRatio?.let { height * it } }
                     ?: natural?.width?.dp
-            if (width != null) width = minOf(width, maxWidthLimit)
+            val width = unconstrainedWidth?.let { minOf(it, maxWidthLimit) }
             val height =
-                heightAttribute
+                constrainedImageHeight(unconstrainedWidth, heightAttribute, maxWidthLimit)
                     ?: naturalRatio?.let { ratio -> width?.div(ratio) }
                     ?: natural?.height?.dp
             var imageModifier = accessibility.widthIn(max = maxWidthLimit)
@@ -279,7 +279,12 @@ internal fun HtmlElement.nativeHtmlCssLength(
     fontSize: TextUnit,
     density: Density,
 ): Dp? {
-    val raw = (cssProperty(name) ?: attr(name))?.trim()?.lowercase() ?: return null
+    val css = cssProperty(name)?.trim()?.lowercase()
+    // GitHub rewrites <img height="20"> to height:auto; max-height:20px.
+    val raw =
+        if (name == "height" && css == "auto" && attr(name) != null) {
+            cssProperty("max-height")?.trim()?.lowercase() ?: return null
+        } else css ?: attr(name)?.trim()?.lowercase() ?: return null
     if (raw.isEmpty() || raw == "auto" || raw == "none" || raw == "inherit") return null
     val number =
         raw.removeSuffix("%")

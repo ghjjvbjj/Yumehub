@@ -24,7 +24,10 @@ internal sealed interface NativeMarkdownImageSource {
 
     data object Failed : NativeMarkdownImageSource
 
-    data class Svg(val document: SanitizedSvgDocument) : NativeMarkdownImageSource
+    data class Svg(val document: SanitizedSvgDocument) : NativeMarkdownImageSource {
+        // Computed once on the parser worker, not for every composition of this image.
+        val contentHash = svgContentHash(document.markup)
+    }
 }
 
 internal fun isKnownBitmapImageUrl(url: String): Boolean {
@@ -111,7 +114,7 @@ internal suspend fun loadNativeMarkdownImageSource(
                                 when (
                                     classifySvgResponse(
                                         true,
-                                        it.header("Content-Type"),
+                                        it.header("Content-Type") ?: body.contentType()?.toString(),
                                         prefix,
                                         body.contentLength(),
                                     )

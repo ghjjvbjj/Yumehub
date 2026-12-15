@@ -14,6 +14,8 @@ data class ProfileDto(
     val location: String? = null,
     val websiteUrl: String? = null,
     val email: String? = null,
+    val twitterUsername: String? = null,
+    val isHireable: Boolean = false,
     val status: ProfileStatusDto? = null,
     val socialAccounts: List<ProfileSocialAccountDto> = emptyList(),
     val followers: Int = 0,

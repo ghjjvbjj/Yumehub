@@ -23,7 +23,7 @@ class NativeHtmlImageParagraphTest {
                     link = Color.Blue,
                     border = Color.Gray,
                     codeBackground = Color.LightGray,
-                )
+                ),
         )
 
     private val context =
@@ -40,8 +40,29 @@ class NativeHtmlImageParagraphTest {
         )
 
     @Test
-    fun browserSvgFallbackKeepsIntrinsicAspectRatio() {
-        // 动画 SVG 走 WebView 兜底，没有固有尺寸，必须由外层宽高比给出高度。
+    fun githubCodeWrappedIconsRespectAutomaticHeightLimit() {
+        val html =
+            """<p><code><img src="https://example.org/a.png" height="20" style="max-width:100%;height:auto;max-height:20px"></code> <code><img src="https://example.org/b.png" height="20"></code></p>"""
+        val paragraph = GithubHtmlParser.parse(html).children.single() as HtmlElement
+        val images =
+            assertNotNull(
+                nativeHtmlImageParagraphLines(paragraph.children, context)?.single()?.images,
+            )
+        assertEquals(2, images.size)
+        for (img in images) assertEquals(
+            20.dp,
+            img.element.nativeHtmlCssLength(
+                "height",
+                400.dp,
+                context.textStyle.fontSize,
+                Density(3f),
+            ),
+        )
+    }
+
+    @Test
+    fun animatedSvgKeepsIntrinsicAspectRatio() {
+        // 动画 SVG 没有固有尺寸，必须由外层宽高比给出高度。
         val box =
             nativeHtmlImageBox(
                 widthAttribute = null,
@@ -109,7 +130,7 @@ class NativeHtmlImageParagraphTest {
                     <a href="https://example.com/two"><img src="https://example.com/two.svg" alt="two"></a>
                     <a href="https://example.com/three"><img src="https://example.com/three.svg" alt="three"></a>
                     </p>
-                    """
+                    """,
                 )
                 .children
                 .filterIsInstance<HtmlElement>()
@@ -127,18 +148,25 @@ class NativeHtmlImageParagraphTest {
             GithubHtmlParser.parse(
                     """
                     <p><a href="https://example.com"><picture><source srcset="https://example.com/dark.svg" media="(prefers-color-scheme: dark)"><img src="https://example.com/light.svg" width="400"></picture></a></p>
-                    """
+                    """,
                 )
                 .children
                 .filterIsInstance<HtmlElement>()
                 .single()
 
         val images =
-            assertNotNull(assertNotNull(nativeHtmlImageParagraphLines(paragraph.children, context)).single().images)
+            assertNotNull(
+                assertNotNull(nativeHtmlImageParagraphLines(paragraph.children, context))
+                    .single()
+                    .images,
+            )
 
         val image = images.single()
         assertEquals("https://example.com/light.svg", image.element.attr("src"))
-        assertEquals("https://example.com/dark.svg 1x", image.picture?.children?.filterIsInstance<HtmlElement>()?.first()?.attr("srcset"))
+        assertEquals(
+            "https://example.com/dark.svg 1x",
+            image.picture?.children?.filterIsInstance<HtmlElement>()?.first()?.attr("srcset"),
+        )
         assertTrue(image.picture != null)
     }
 
@@ -156,10 +184,16 @@ class NativeHtmlImageParagraphTest {
                     <img src="https://example.com/only-light.png#gh-light-mode-only">
                     <img src="https://example.com/dark.png">
                 </p>
-                """
+                """,
             )
 
-        val darkCandidates = collectNativeHtmlImageCandidates(document, dark = true, pixelRatio = 3f, viewportWidthCssPx = 400f)
+        val darkCandidates =
+            collectNativeHtmlImageCandidates(
+                document,
+                dark = true,
+                pixelRatio = 3f,
+                viewportWidthCssPx = 400f,
+            )
         assertEquals(
             listOf(
                 "https://example.com/dark.png",
@@ -168,7 +202,13 @@ class NativeHtmlImageParagraphTest {
             darkCandidates.map { it.url },
         )
 
-        val lightCandidates = collectNativeHtmlImageCandidates(document, dark = false, pixelRatio = 3f, viewportWidthCssPx = 400f)
+        val lightCandidates =
+            collectNativeHtmlImageCandidates(
+                document,
+                dark = false,
+                pixelRatio = 3f,
+                viewportWidthCssPx = 400f,
+            )
         assertEquals(
             listOf(
                 "https://example.com/light.png",
@@ -177,5 +217,13 @@ class NativeHtmlImageParagraphTest {
             ),
             lightCandidates.map { it.url },
         )
+    }
+
+    @Test
+    fun fixedDimensionsScaleTogetherOnNarrowScreens() {
+        val box = nativeHtmlImageBox(800.dp, 200.dp, null, 320.dp)
+        assertEquals(320.dp, box.width)
+        assertEquals(80.dp, box.height)
+        assertEquals(80.dp, nativeHtmlImageBox(null, 200.dp, IntSize(800, 200), 320.dp).height)
     }
 }

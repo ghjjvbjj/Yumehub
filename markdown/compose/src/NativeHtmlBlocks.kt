@@ -1,7 +1,5 @@
 package moe.yumeyuka.markdown.compose
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,10 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,7 +29,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -47,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import moe.yumeyuka.markdown.core.HtmlElement
 import moe.yumeyuka.markdown.core.HtmlLineChange
 import moe.yumeyuka.markdown.core.HtmlNode
@@ -110,6 +104,7 @@ internal fun htmlFlowGroups(nodes: List<HtmlNode>): List<List<HtmlNode>> = build
 
 internal fun HtmlElement.isNativeBlock(): Boolean =
     semantic.kind in BlockSemantics ||
+        semantic.math?.display == true ||
         tag in BlockTags ||
         cssProperty("display") in BlockDisplayValues
 
@@ -143,6 +138,7 @@ private val BlockSemantics =
         HtmlSemanticKind.ALERT,
         HtmlSemanticKind.SUGGESTION,
         HtmlSemanticKind.TASK_LIST_BLOCK,
+        HtmlSemanticKind.MERMAID,
     )
 private val BlockTags =
     setOf(
@@ -763,106 +759,6 @@ private fun NativeHtmlDetails(
                 context,
                 Modifier.fillMaxWidth(),
             )
-        }
-    }
-}
-
-@Composable
-private fun NativeHtmlCode(
-    element: HtmlElement,
-    context: NativeHtmlRenderContext,
-    modifier: Modifier,
-    source: String? = null,
-) {
-    val spacing = context.style.spacing
-    val palette = context.style.palette
-    val shape = RoundedCornerShape(spacing.codeRadius)
-    val children =
-        if (source != null) listOf(HtmlText("${element.key}.src", source)) else element.children
-    val codeContext = context.copy(textStyle = context.cssTypography.codeStyle(), inCode = true)
-    val scrollState =
-        remember(context.layoutCache, element.key) {
-            context.layoutCache.scrollState("code:${element.key}")
-        }
-    val rawCode = remember(element, source) { (source ?: element.textContent()).trimEnd('\n') }
-    val copyLabel = context.style.strings.copyCode
-    val copiedLabel = context.style.strings.copiedCode.ifBlank { copyLabel }
-    val showCopyButton = copyLabel.isNotBlank() && rawCode.isNotBlank()
-    val androidContext = LocalContext.current
-    var copyToken by remember(element.key) { mutableIntStateOf(0) }
-    var copied by remember(element.key) { mutableIntStateOf(0) }
-    LaunchedEffect(copyToken) {
-        if (copyToken > 0) {
-            copied = copyToken
-            delay(1600L)
-            if (copied == copyToken) copied = 0
-        }
-    }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(palette.codeBackground)
-            .border(0.75.dp, palette.border.copy(alpha = 0.65f), shape),
-    ) {
-        Box(Modifier.fillMaxWidth().horizontalScroll(scrollState)) {
-            NativeHtmlText(
-                children,
-                codeContext,
-                Modifier.padding(
-                    start = spacing.codePadding,
-                    top = spacing.codePadding,
-                    end = if (showCopyButton) spacing.codePadding + 36.dp else spacing.codePadding,
-                    bottom = spacing.codePadding,
-                ),
-                preserveWhitespace = true,
-            )
-        }
-        if (showCopyButton) {
-            DisableSelection {
-                val isCopied = copied > 0
-                val buttonShape = RoundedCornerShape(8.dp)
-                val buttonBackground =
-                    if (palette.isDark) palette.background.copy(alpha = 0.82f)
-                    else palette.background.copy(alpha = 0.9f)
-                val buttonTint = if (isCopied) palette.link else palette.textSecondary
-                val label = if (isCopied) copiedLabel else copyLabel
-                Box(
-                    modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(30.dp)
-                            .clip(buttonShape)
-                            .background(buttonBackground)
-                            .border(0.5.dp, palette.border.copy(alpha = 0.7f), buttonShape)
-                            .semantics { contentDescription = label }
-                            .clickable(role = Role.Button) {
-                                val manager =
-                                    androidContext.getSystemService(ClipboardManager::class.java)
-                                manager?.setPrimaryClip(ClipData.newPlainText(copyLabel, rawCode))
-                                copyToken++
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val iconSlot = context.slots.icon
-                    if (iconSlot != null) {
-                        iconSlot(
-                            NativeHtmlIconRequest(
-                                name = if (isCopied) "check" else "copy",
-                                contentDescription = label,
-                                tint = buttonTint,
-                                size = 15.dp,
-                            ),
-                            Modifier.size(15.dp),
-                        )
-                    } else {
-                        BasicText(
-                            text = if (isCopied) "✓" else "⧉",
-                            style = codeContext.textStyle.copy(color = buttonTint),
-                        )
-                    }
-                }
-            }
         }
     }
 }

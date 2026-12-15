@@ -8,11 +8,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import moe.yumeyuka.yumehub.data.api.GitHubApi
 import moe.yumeyuka.yumehub.data.api.GitHubGraphQlApi
+import moe.yumeyuka.yumehub.data.api.dto.EditableProfile
 import moe.yumeyuka.yumehub.data.api.dto.GraphQlRequest
 import moe.yumeyuka.yumehub.data.api.dto.ProfileDto
 import moe.yumeyuka.yumehub.data.api.dto.ProfileOrganizationDto
@@ -36,6 +40,7 @@ class ProfileRepository(
     private val cache: CachedDataRepository,
     private val tokenStore: TokenStore,
     private val json: Json,
+    private val api: GitHubApi,
 ) {
     val account: String
         get() = tokenStore.accountLogin.value
@@ -53,6 +58,78 @@ class ProfileRepository(
 
     fun refresh(account: String, force: Boolean = false) =
         resource(account).refresh(force) { load(account) }
+
+    /** 同一次编辑绑定到打开页面时的会话，切换账号或重新登录后旧草稿不能再提交。 */
+    inner class Editor
+    internal constructor(private val account: String, private val generation: Long) {
+        private fun authorization() =
+            tokenStore.authorization(account, generation).getValue("Authorization")
+
+        suspend fun load(): EditableProfile {
+            val result = api.editableProfile(authorization())
+            tokenStore.requireSession(account, generation)
+            check(result.login.equals(account, true))
+            return result
+        }
+
+        suspend fun socialLinks(): List<String> {
+            val links = api.socialAccounts(authorization())
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                val resource = resource(account)
+                val profile = resource.cached
+                if (profile != null && profile.socialAccounts != links) {
+                    resource.update(profile.copy(socialAccounts = links))
+                    cache.changes(account).publish(DataDomain.Profile)
+                }
+            }
+            return links.map { it.url }
+        }
+
+        suspend fun changeSocialLink(url: String, remove: Boolean) {
+            val body = buildJsonObject { putJsonArray("account_urls") { add(url) } }
+            if (remove) api.removeSocialAccount(authorization(), body)
+            else api.addSocialAccount(authorization(), body)
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                resource(account).invalidate()
+            }
+        }
+
+        suspend fun save(original: EditableProfile, draft: EditableProfile): EditableProfile {
+            require(original.login.equals(account, true))
+            val changes = draft.changesFrom(original)
+            require(changes.isNotEmpty())
+            val result = api.updateProfile(authorization(), changes)
+            synchronized(tokenStore.responseCacheSession.lock) {
+                tokenStore.requireSession(account, generation)
+                check(result.login.equals(account, true))
+                val resource = resource(account)
+                val current = resource.cached
+                if (current != null) {
+                    resource.update(
+                        current.copy(
+                            name = result.name,
+                            bio = result.bio,
+                            company = result.company,
+                            location = result.location,
+                            websiteUrl = result.blog,
+                            email = result.email,
+                            twitterUsername = result.twitter,
+                            isHireable = result.hireable == true,
+                        ),
+                    )
+                } else refresh(account, force = true)
+                cache.changes(account).publish(DataDomain.Profile)
+            }
+            return result
+        }
+    }
+
+    fun editor(): Editor =
+        synchronized(tokenStore.responseCacheSession.lock) {
+            Editor(account, tokenStore.responseCacheSession.generation)
+        }
 
     fun followingResource(account: String, login: String): CachedResource<Boolean> =
         cache.resource(
@@ -296,6 +373,8 @@ internal fun ProfileQueryUser.toProfile(): ProfileDto {
         location = location,
         websiteUrl = websiteUrl,
         email = if (isOrganization) organizationEmail else userEmail,
+        twitterUsername = twitterUsername,
+        isHireable = isHireable,
         status =
             status?.let {
                 ProfileStatusDto(
@@ -341,6 +420,8 @@ internal data class ProfileQueryUser(
     val websiteUrl: String? = null,
     @SerialName("userEmail") val userEmail: String? = null,
     @SerialName("organizationEmail") val organizationEmail: String? = null,
+    val twitterUsername: String? = null,
+    val isHireable: Boolean = false,
     val status: ProfileQueryStatus? = null,
     val socialAccounts: ProfileQuerySocialAccounts? = null,
     val followers: ProfileQueryTotalCount? = null,
@@ -442,6 +523,8 @@ private fun userProfileQuery(
           location
           websiteUrl
           userEmail: email
+          twitterUsername
+          isHireable
           status {
             emoji
             message

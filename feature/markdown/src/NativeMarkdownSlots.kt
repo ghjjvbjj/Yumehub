@@ -50,8 +50,10 @@ import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import io.github.yumeyucca.lucide.*
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.compose.NativeHtmlIconRequest
 import moe.yumeyuka.markdown.compose.NativeHtmlImageRequest
 import moe.yumeyuka.markdown.compose.NativeHtmlMediaRequest
@@ -78,7 +80,13 @@ internal fun rememberNativeMarkdownSlots(
     return remember(resourceRevision, resourceNamespace) {
         NativeHtmlSlots(
             image = { request, modifier ->
-                NativeMarkdownImage(request, modifier, resourceRevision, resourceNamespace) {
+                NativeMarkdownImage(
+                    request,
+                    modifier,
+                    resourceRevision,
+                    resourceNamespace,
+                    { latestMediaActive },
+                ) {
                     currentDocument()
                 }
             },
@@ -126,6 +134,7 @@ private fun NativeMarkdownIcon(request: NativeHtmlIconRequest, modifier: Modifie
             "chevron-right",
             "collapsed",
             "disclosure-collapsed" -> Lucide.ChevronRight
+            "text-wrap" -> Lucide.TextWrap
             "copy" -> Lucide.Copy
             "check" -> Lucide.Check
             "link",
@@ -184,6 +193,7 @@ private fun NativeMarkdownImage(
     modifier: Modifier,
     resourceRevision: Any?,
     resourceNamespace: String? = null,
+    mediaActive: () -> Boolean,
     isCurrentDocument: () -> Boolean,
 ) {
     key(resourceRevision, resourceNamespace, request.nodeKey, request.url, request.svg) {
@@ -192,6 +202,7 @@ private fun NativeMarkdownImage(
             modifier,
             resourceRevision,
             resourceNamespace,
+            mediaActive,
             isCurrentDocument,
         )
     }
@@ -203,6 +214,7 @@ private fun NativeMarkdownImageContent(
     modifier: Modifier,
     resourceRevision: Any?,
     resourceNamespace: String? = null,
+    mediaActive: () -> Boolean,
     isCurrentDocument: () -> Boolean,
 ) {
     if (!isCurrentDocument()) return
@@ -220,13 +232,13 @@ private fun NativeMarkdownImageContent(
         }
     val sourceCacheKey =
         remember(imageNamespace, request.url, svgMarkup) {
-            if (svgMarkup != null)
-                NativeMarkdownImageMetaCache.inlineSourceKey(imageNamespace, svgMarkup)
-            else NativeMarkdownImageMetaCache.remoteSourceKey(imageNamespace, request.url)
+            if (svgMarkup == null)
+                NativeMarkdownImageMetaCache.remoteSourceKey(imageNamespace, request.url)
+            else null
         }
     val initialSource =
         remember(sourceCacheKey, primaryUrl, svgMarkup) {
-            NativeMarkdownImageMetaCache.getSource(sourceCacheKey)
+            sourceCacheKey?.let(NativeMarkdownImageMetaCache::getSource)
                 ?: if (svgMarkup == null && primaryUrl != null && isKnownBitmapImageUrl(primaryUrl))
                     NativeMarkdownImageSource.Bitmap
                 else NativeMarkdownImageSource.Loading
@@ -244,8 +256,16 @@ private fun NativeMarkdownImageContent(
             val resolved =
                 when {
                     svgMarkup != null ->
-                        parseNativeMarkdownSvg(svgMarkup).also {
-                            NativeMarkdownImageMetaCache.putSource(sourceCacheKey, it)
+                        withContext(Dispatchers.Default) {
+                            val inlineKey =
+                                NativeMarkdownImageMetaCache.inlineSourceKey(
+                                    imageNamespace,
+                                    svgMarkup,
+                                )
+                            NativeMarkdownImageMetaCache.getSource(inlineKey)
+                                ?: parseNativeMarkdownSvg(svgMarkup).also {
+                                    NativeMarkdownImageMetaCache.putSource(inlineKey, it)
+                                }
                         }
                     primaryUrl == null -> NativeMarkdownImageSource.Failed
                     else ->
@@ -260,7 +280,7 @@ private fun NativeMarkdownImageContent(
         }
     when (val loaded = source) {
         is NativeMarkdownImageSource.Svg -> {
-            NativeMarkdownSvgImage(request, modifier, loaded.document, isCurrentDocument)
+            NativeMarkdownSvgImage(request, modifier, loaded, isCurrentDocument, mediaActive)
             return
         }
         NativeMarkdownImageSource.Loading -> {
@@ -512,6 +532,7 @@ internal fun NativeMarkdownMediaPlayer(
                     request = NativeHtmlImageRequest(url = posterUrl),
                     modifier = Modifier.fillMaxSize(),
                     resourceRevision = request.url,
+                    mediaActive = { active },
                     isCurrentDocument = isCurrentDocument,
                 )
             }

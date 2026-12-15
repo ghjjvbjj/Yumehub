@@ -19,6 +19,8 @@ public data class MarkdownStrings(
     val Retry: String,
     val CopyCode: String,
     val CopiedCode: String,
+    val WrapCode: String,
+    val UnwrapCode: String,
 )
 
 internal val ZhHansMarkdownStrings: MarkdownStrings =
@@ -41,6 +43,8 @@ internal val ZhHansMarkdownStrings: MarkdownStrings =
         Retry = "重试",
         CopyCode = "复制代码",
         CopiedCode = "已复制",
+        WrapCode = "代码自动换行",
+        UnwrapCode = "关闭自动换行",
     )
 
 internal val EnMarkdownStrings: MarkdownStrings =
@@ -63,4 +67,6 @@ internal val EnMarkdownStrings: MarkdownStrings =
         Retry = "Retry",
         CopyCode = "Copy code",
         CopiedCode = "Copied",
+        WrapCode = "Wrap code",
+        UnwrapCode = "Disable line wrapping",
     )

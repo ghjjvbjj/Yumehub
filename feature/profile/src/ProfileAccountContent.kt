@@ -1,13 +1,12 @@
 package moe.yumeyuka.yumehub.feature.profile
 
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -44,6 +43,7 @@ internal fun LazyListScope.ProfileAccountContent(
     onRetryProfile: () -> Unit,
     onRetryReadme: () -> Unit,
     onEditStatus: () -> Unit,
+    onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFollowing: () -> Unit,
     onOpenRepositories: (String, Boolean) -> Unit,
@@ -60,7 +60,9 @@ internal fun LazyListScope.ProfileAccountContent(
         }
     }
     item(key = "profile-actions") {
-        Box(Modifier.padding(bottom = 12.dp)) { ProfileActionCards(strings, onOpenSettings) }
+        Box(Modifier.padding(bottom = 12.dp)) {
+            ProfileActionCards(strings, onEditProfile, onOpenSettings)
+        }
     }
     if (state is ProfileUiState.Error) {
         item(key = "profile-error") {
@@ -95,6 +97,7 @@ internal fun LazyListScope.ProfileAccountContent(
 @Composable
 private fun ProfileActionCards(
     strings: ProfileStrings,
+    onEditProfile: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val openExternal = rememberExternalUriHandler()
@@ -113,7 +116,7 @@ private fun ProfileActionCards(
             label = strings.EditProfile,
             icon = Lucide.Pencil,
             modifier = Modifier.weight(1f),
-            onClick = { openExternal(profileEditUrl) },
+            onClick = onEditProfile,
         )
         ProfileActionButton(
             label = strings.Settings,
@@ -170,26 +173,62 @@ internal fun ProfileDetailsSection(
 
 @Composable
 private fun ProfileDetailsRows(profile: ProfileDto, strings: ProfileStrings) {
-    val headline = profile.bio?.trim().orEmpty()
-    val organization = profile.company?.trim().orEmpty()
-    val location = profile.location?.trim().orEmpty()
+    val open = rememberExternalUriHandler()
+    val bio = profile.bio?.trim().orEmpty()
     Column {
-        if (headline.isNotEmpty()) {
-            ProfileDetailRow(headline, strings.Biography, false, Lucide.User)
-        }
-        ProfileDetailRow(
-            profile.login,
-            strings.Username,
-            headline.isNotEmpty(),
-            Lucide.AtSign,
-        )
-        if (organization.isNotEmpty() || location.isNotEmpty()) {
-            ProfileDetailRow(
-                title = organization.ifBlank { location },
-                subtitle = location.takeIf { organization.isNotEmpty() && it.isNotEmpty() },
-                showSeparator = true,
-                icon = Lucide.MapPin,
-            )
+        if (bio.isNotEmpty())
+            ProfileDetailRow(bio, strings.Biography, false, Lucide.User, multiline = true)
+        ProfileDetailRow(profile.login, strings.Username, bio.isNotEmpty(), Lucide.AtSign)
+        profile.company
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                ProfileDetailRow(it, strings.Company, true, Lucide.Building2)
+            }
+        profile.location
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                ProfileDetailRow(it, strings.Location, true, Lucide.MapPin)
+            }
+        if (profile.isHireable) ProfileDetailRow(strings.Hireable, null, true, Lucide.Briefcase)
+        profile.email
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { address ->
+                ProfileDetailRow(address, strings.PublicEmail, true, Lucide.Mail) {
+                    open(Uri.fromParts("mailto", address, null).toString())
+                }
+            }
+        val seen = mutableSetOf<String>()
+        profile.websiteUrl
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { site ->
+                val url = profileWebUrl(site)
+                if (url != null) seen.add(socialKey(url))
+                ProfileDetailRow(
+                    site,
+                    strings.Website,
+                    true,
+                    Lucide.Globe,
+                    onClick = url?.let { { open(it) } },
+                )
+            }
+        profile.twitterUsername
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9_]{1,15}")) }
+            ?.let { handle ->
+                seen.add("https://x.com/$handle")
+                seen.add("https://twitter.com/$handle")
+                ProfileDetailRow("@$handle", strings.Twitter, true, Lucide.AtSign) {
+                    open("https://x.com/$handle")
+                }
+            }
+        profile.socialAccounts.forEach { account ->
+            val url = profileWebUrl(account.url)
+            if (url != null && seen.add(socialKey(url))) {
+                ProfileDetailRow(url, strings.SocialLinks, true, Lucide.Link) { open(url) }
+            }
         }
     }
 }
@@ -255,25 +294,30 @@ private fun ProfileDetailRow(
     subtitle: String?,
     showSeparator: Boolean,
     icon: ImageVector,
+    multiline: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = GlasmioTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(60.dp),
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AppIcon(icon, contentDescription = null, size = 22.dp, tint = colors.secondaryContent)
         Column(
             Modifier.weight(1f)
-                .fillMaxHeight()
-                .glasmioGroupedListSeparator(colors.separator, visible = showSeparator),
+                .glasmioGroupedListSeparator(colors.separator, visible = showSeparator)
+                .heightIn(min = 60.dp)
+                .padding(vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Text(
                 title,
                 style = GlasmioTheme.textStyles.body.copy(fontSize = 16.sp, lineHeight = 22.sp),
                 color = colors.content,
-                maxLines = 1,
+                maxLines = if (multiline) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -287,5 +331,12 @@ private fun ProfileDetailRow(
                 )
             }
         }
+        if (onClick != null)
+            AppIcon(
+                Lucide.ExternalLink,
+                contentDescription = null,
+                size = 16.dp,
+                tint = colors.secondaryContent,
+            )
     }
 }
