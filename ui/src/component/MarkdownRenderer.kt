@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.ui.component
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -47,12 +48,16 @@ interface MarkdownBlockDocument {
 
     fun expandAncestorsForAnchor(anchor: String)
 
+    @Composable fun ReadingTools(listState: LazyListState, startIndex: Int, anchor: String?) {}
+
     @Composable fun Block(index: Int, modifier: Modifier)
 
     @Composable fun Fallback(modifier: Modifier)
 }
 
 interface MarkdownRenderer {
+    @Composable fun OfflineLibrary(onDismiss: () -> Unit) {}
+
     @Composable
     fun Render(
         content: MarkdownContent,

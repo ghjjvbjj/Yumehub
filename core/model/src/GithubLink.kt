@@ -313,8 +313,12 @@ fun parseGithubLink(url: String): GithubLinkTarget? {
         "tree",
         "blob" -> {
             if (segments.size < 4) return null
-            // 代码行锚点仍交给浏览器；文件内的标题锚点随文件打开。
-            if (anchor != null && CodeLineAnchor.matches(anchor)) return null
+            if (
+                anchor != null &&
+                    CodeLineAnchor.matches(anchor) &&
+                    (segments[2] != "blob" || githubLineRange(anchor) == null)
+            )
+                return null
             val tail = segments.subList(3, segments.size)
             if (
                 tail.any { part ->
@@ -418,3 +422,24 @@ private val ReservedNames =
         "trending",
         "users",
     )
+
+/** GitHub blob links use 1-based inclusive logical lines. */
+fun githubLineRange(anchor: String?): IntRange? {
+    if (anchor == null || !CodeLineAnchor.matches(anchor)) return null
+    val first = anchor.substringBefore('-').drop(1).toIntOrNull() ?: return null
+    val last = anchor.substringAfterLast('-').drop(1).toIntOrNull() ?: return null
+    return (first..last).takeIf { first > 0 && last >= first }
+}
+
+fun githubLineAnchor(lines: IntRange): String =
+    if (lines.first == lines.last) "L${lines.first}" else "L${lines.first}-L${lines.last}"
+
+fun codeLineOffset(text: String, line: Int): Int? {
+    if (line <= 0) return null
+    var offset = 0
+    repeat(line - 1) {
+        offset = text.indexOf('\n', offset) + 1
+        if (offset == 0) return null
+    }
+    return offset
+}

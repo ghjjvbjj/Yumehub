@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -81,8 +82,9 @@ fun NativeHtmlViewport(
     contentPadding: PaddingValues = PaddingValues(),
     scrollToAnchor: String? = null,
     documentRevision: Any? = null,
+    listState: LazyListState = rememberLazyListState(),
+    tools: (@Composable (NativeHtmlBlocksState) -> Unit)? = null,
 ) {
-    val listState = rememberLazyListState()
     val latestActions by rememberUpdatedState(actions)
     var ready by remember(content, documentRevision) { mutableStateOf(false) }
     var requestedAnchor by remember { mutableStateOf<String?>(null) }
@@ -114,6 +116,7 @@ fun NativeHtmlViewport(
         val index = blocksState.resolveAnchorIndex(anchor) ?: return@LaunchedEffect
         listState.animateScrollToItem(index)
     }
+    tools?.invoke(blocksState)
     SelectionContainer(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,

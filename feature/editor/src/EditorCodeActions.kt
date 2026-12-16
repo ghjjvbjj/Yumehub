@@ -41,7 +41,12 @@ import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 
 @Composable
-internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
+internal fun EditorTopBarActions(
+    session: EditorSession,
+    onSearch: () -> Unit,
+    onGoToLine: () -> Unit,
+    onBlame: (() -> Unit)?,
+) {
     val isCode = session.kind == EditorSessionKind.Code
     val showMenu = isCode || session.editable
 
@@ -180,6 +185,9 @@ internal fun EditorTopBarActions(session: EditorSession, onSearch: () -> Unit) {
                                 onClick = onSearch,
                             ),
                         )
+                        add(GlasmioCascadingMenuItem(title = menu.GoToLine, onClick = onGoToLine))
+                        if (onBlame != null)
+                            add(GlasmioCascadingMenuItem(title = menu.Blame, onClick = onBlame))
                         add(
                             GlasmioCascadingMenuItem(
                                 title = menu.WordWrap,

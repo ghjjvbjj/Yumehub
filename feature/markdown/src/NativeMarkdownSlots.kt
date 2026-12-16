@@ -197,14 +197,38 @@ private fun NativeMarkdownImage(
     isCurrentDocument: () -> Boolean,
 ) {
     key(resourceRevision, resourceNamespace, request.nodeKey, request.url, request.svg) {
+        var open by remember { mutableStateOf(false) }
+        val latestActive by rememberUpdatedState(mediaActive)
         NativeMarkdownImageContent(
             request,
-            modifier,
+            modifier.openImageOnLongPress(LocalAppStrings.current.Markdown.ViewImage) {
+                if (isCurrentDocument() && latestActive()) open = true
+            },
             resourceRevision,
             resourceNamespace,
-            mediaActive,
+            { !open && latestActive() },
             isCurrentDocument,
         )
+        if (open && isCurrentDocument()) {
+            MarkdownImageViewer(onDismiss = { open = false }, isCurrent = isCurrentDocument) {
+                target,
+                report ->
+                NativeMarkdownImageContent(
+                    request.copy(
+                        width = null,
+                        height = null,
+                        inline = false,
+                        onIntrinsicSize = report,
+                        onError = null,
+                    ),
+                    target,
+                    resourceRevision,
+                    resourceNamespace,
+                    mediaActive,
+                    isCurrentDocument,
+                )
+            }
+        }
     }
 }
 

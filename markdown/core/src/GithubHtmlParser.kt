@@ -947,7 +947,8 @@ private val TaskClasses =
 private val MathClasses =
     setOf("math", "math-inline", "math-display", "js-inline-math", "js-display-math")
 private val DisplayMathClasses = setOf("math-display", "js-display-math", "display-math")
-private val MermaidClasses = setOf("mermaid", "language-mermaid", "lang-mermaid")
+private val MermaidClasses =
+    setOf("mermaid", "language-mermaid", "lang-mermaid", "highlight-source-mermaid")
 
 private val AllowedAttributes =
     setOf(

@@ -28,6 +28,8 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import moe.yumeyuka.yumehub.core.model.GithubWebOrigin
+import moe.yumeyuka.yumehub.core.model.codeLineOffset
+import moe.yumeyuka.yumehub.core.model.githubLineRange
 import moe.yumeyuka.yumehub.data.cache.CacheTag
 import moe.yumeyuka.yumehub.data.cache.CachedResource
 import moe.yumeyuka.yumehub.data.cache.DataDomain
@@ -55,6 +57,7 @@ import moe.yumeyuka.yumehub.locale.WorkspacesStrings
 import moe.yumeyuka.yumehub.ui.component.codeLanguageForFilename
 import moe.yumeyuka.yumehub.ui.component.isEmptyStateNetworkFailure
 import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
+import moe.yumeyuka.yumehub.ui.navigation.EditorRevision
 import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import retrofit2.HttpException
@@ -571,7 +574,7 @@ internal class WorkspacesViewModel(
         anchor: String?,
     ): EditorSession {
         val language = codeLanguageForFilename(name)
-        val line = anchor?.takeIf { it.startsWith("L") }?.drop(1)?.toIntOrNull()?.takeIf { it > 0 }
+        val line = githubLineRange(anchor)
         val markdownFile = language == "markdown" && line == null
         val canWrite = ref.startsWith("refs/heads/")
         val account = activeAccount
@@ -777,18 +780,13 @@ internal class WorkspacesViewModel(
             )
         fun positionAtLine(text: String) {
             if (line == null) return
-            var offset = 0
-            var remaining = line - 1
-            while (remaining > 0) {
-                val newline = text.indexOf('\n', offset)
-                if (newline < 0) break
-                offset = newline + 1
-                remaining--
-            }
-            if (remaining == 0) {
-                val state = session.markdownState
-                state.edit(state.value.copy(selection = TextRange(offset)))
-            }
+            val start = codeLineOffset(text, line.first) ?: return
+            val last =
+                if (line.last == line.first) start else codeLineOffset(text, line.last) ?: return
+            val end = text.indexOf('\n', last).takeIf { it >= 0 } ?: text.length
+            val state = session.markdownState
+            // Reveal the beginning even for a selection taller than the viewport.
+            state.edit(state.value.copy(selection = TextRange(end, start)))
         }
         editors[session] = null
         fun read(force: Boolean) {
@@ -816,6 +814,20 @@ internal class WorkspacesViewModel(
                             EditorFileReadStatus.Failed(strings.Unavailable, retry = null)
                     } else {
                         commit = preview.commit
+                        if (!markdownFile)
+                            fileHtmlUrl(preview.commit, path)?.let { permalink ->
+                                session.revision =
+                                    EditorRevision(route.owner, route.name, path, permalink) {
+                                        if (!current()) throw CancellationException("Editor closed")
+                                        workspacesRepository.loadBlame(
+                                            account,
+                                            route.owner,
+                                            route.name,
+                                            preview.commit,
+                                            path,
+                                        )
+                                    }
+                            }
                         session.readHtml = preview.html.takeIf { markdownFile }
                         session.update(source = preview.lines.orEmpty())
                         positionAtLine(session.source)

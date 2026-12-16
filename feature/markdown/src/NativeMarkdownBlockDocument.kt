@@ -1,6 +1,7 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -153,6 +154,8 @@ private fun rememberScopedNativeMarkdownBlockDocument(
     return remember(state.revision, blocksState, isReady, isLoading, failureMessage) {
         NativeMarkdownBlockDocumentImpl(
             blocksState = blocksState,
+            document = document,
+            isCurrent = isCurrentAccount,
             ready = isReady,
             loading = isLoading,
             documentKey = state.revision,
@@ -163,12 +166,28 @@ private fun rememberScopedNativeMarkdownBlockDocument(
 
 private class NativeMarkdownBlockDocumentImpl(
     private val blocksState: NativeHtmlBlocksState?,
+    private val document: NativeMarkdownDocument?,
+    private val isCurrent: () -> Boolean,
     override val ready: Boolean,
     override val loading: Boolean,
     override val documentKey: Any?,
     private val failureMessage: String?,
 ) : MarkdownBlockDocument {
     override val blockCount: Int = blocksState?.slices?.size ?: 0
+
+    @Composable
+    override fun ReadingTools(listState: LazyListState, startIndex: Int, anchor: String?) {
+        if (blocksState != null && document != null) {
+            MarkdownReadingTools(
+                blocksState,
+                document.request,
+                listState,
+                startIndex,
+                anchor,
+                isCurrent,
+            )
+        }
+    }
 
     override fun blockKey(index: Int): Any =
         blocksState?.slices?.getOrNull(index)?.key ?: "empty:$index"

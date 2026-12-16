@@ -205,6 +205,35 @@ internal fun NativeHtmlText(
     val renderInlineText: @Composable (Dp) -> Unit = { availableWidth ->
         val inlineContent = buildMap {
             content.objects.forEach { item ->
+                if (item.kind == InlineObjectKind.MATH) {
+                    val source = item.element.semantic.math?.source.orEmpty()
+                    val formula = rememberFormula(source, context) ?: return@forEach
+                    with(density) {
+                        val scale = minOf(1f, availableWidth.toPx() / formula.width)
+                        put(
+                            item.id,
+                            InlineTextContent(
+                                Placeholder(
+                                    (formula.width * scale).coerceAtLeast(1f).toSp(),
+                                    (formula.height * scale).coerceAtLeast(1f).toSp(),
+                                    PlaceholderVerticalAlign.TextCenter,
+                                ),
+                            ) {
+                                FormulaCanvas(
+                                    source,
+                                    formula,
+                                    Modifier.fillMaxSize()
+                                        .then(
+                                            item.link?.let { target ->
+                                                Modifier.clickable { openLink(target) }
+                                            } ?: Modifier,
+                                        ),
+                                )
+                            },
+                        )
+                    }
+                    return@forEach
+                }
                 val prefetched =
                     if (item.kind == InlineObjectKind.IMAGE && item.element.tag == "img") {
                         context.slots.peekImageIntrinsicSize?.let { lookup ->
@@ -273,6 +302,7 @@ internal fun NativeHtmlText(
                                     } ?: Modifier,
                                 )
                         when (item.kind) {
+                            InlineObjectKind.MATH -> Unit
                             InlineObjectKind.IMAGE ->
                                 NativeHtmlImage(
                                     item.element,
@@ -560,7 +590,12 @@ private class NativeInlineBuilder(
         }
         if (element.semantic.kind == HtmlSemanticKind.MATH) {
             val mathSource = element.semantic.math?.source.orEmpty()
-            if (mathSource.isNotEmpty()) {
+            if (
+                !context.inCode &&
+                    moe.yumeyuka.markdown.core.parseMathExpression(mathSource) != null
+            ) {
+                appendObject(element, InlineObjectKind.MATH, inherited)
+            } else if (mathSource.isNotEmpty()) {
                 val start = text.length
                 val mathStyle =
                     inherited.style.copy(
@@ -653,6 +688,7 @@ private class NativeInlineBuilder(
         val id = "html-inline:${element.key}"
         val alternate =
             when (kind) {
+                InlineObjectKind.MATH -> element.semantic.math?.source
                 InlineObjectKind.IMAGE -> element.attr("alt")
                 InlineObjectKind.TASK ->
                     if (element.semantic.task?.checked == true) "[x]" else "[ ]"
@@ -1026,6 +1062,7 @@ private data class InlineObject(
 
 private enum class InlineObjectKind {
     IMAGE,
+    MATH,
     TASK,
     ICON,
     MEDIA,

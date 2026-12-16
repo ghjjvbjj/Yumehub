@@ -37,6 +37,14 @@
         android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
         tools:targetApi="33">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.markdown.images"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/markdown_image_paths" />
+        </provider>
         <activity android:name=".LoginActivity" android:exported="false" />
         <receiver android:name=".notifier.DownloadDismissReceiver" android:exported="false" />
         <service

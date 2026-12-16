@@ -47,6 +47,27 @@ class ProfileRepository(
 
     suspend fun mutations(account: String): MutationCoordinator = cache.mutations(account)
 
+    fun contributions(account: String, login: String, year: Int?) =
+        cache.resource(
+            account = account,
+            key = "contributions.v1:${login.lowercase()}:${year ?: "recent"}",
+            serializer = ProfileContributions.serializer(),
+            maxAgeMillis = 10 * 60_000L,
+            tags = setOf(CacheTag(DataDomain.Profile, null)),
+        )
+
+    suspend fun loadContributions(
+        account: String,
+        login: String,
+        year: Int?,
+    ): ProfileContributions {
+        val session = GithubGraphQlSession(graphQlApi, tokenStore, account)
+        val data = session.execute(ContributionsQuery, contributionVariables(login, year))
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            parseContributions(data)
+        }
+    }
+
     fun resource(account: String): CachedResource<ProfileDto> =
         cache.resource(
             account = account,

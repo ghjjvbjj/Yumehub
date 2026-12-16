@@ -1,6 +1,10 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,7 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import java.net.URI
 import kotlinx.coroutines.launch
@@ -33,6 +40,9 @@ val nativeMarkdownRenderer: MarkdownRenderer = NativeMarkdownRenderer
 
 /** 正文与 HTML 布局由 Compose 排版。SVG 使用原生动画或 resvg 位图。 */
 internal object NativeMarkdownRenderer : MarkdownRenderer {
+    @Composable
+    override fun OfflineLibrary(onDismiss: () -> Unit) = MarkdownOfflineLibrary(onDismiss)
+
     @Composable
     override fun Render(
         content: MarkdownContent,
@@ -141,16 +151,40 @@ internal fun NativeMarkdownBoundContent(
             cacheNamespace = document.cacheNamespace,
         )
     if (viewport) {
-        NativeHtmlViewport(
-            content = document.content,
-            style = style,
-            modifier = modifier,
-            actions = binding.actions,
-            slots = slots,
-            contentPadding = contentPadding,
-            scrollToAnchor = binding.scrollToAnchor,
-            documentRevision = document.revision,
-        )
+        val listState = rememberLazyListState()
+        Box(modifier) {
+            NativeHtmlViewport(
+                content = document.content,
+                style = style,
+                modifier = Modifier.fillMaxSize(),
+                listState = listState,
+                tools = { blocks ->
+                    if (visible)
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .zIndex(1f)
+                                .padding(
+                                    top = contentPadding.calculateTopPadding() + 4.dp,
+                                    end = 8.dp,
+                                ),
+                        ) {
+                            MarkdownReadingTools(
+                                blocks,
+                                document.request,
+                                listState,
+                                0,
+                                scrollToAnchor,
+                                binding.ownsDocument,
+                            )
+                        }
+                },
+                actions = binding.actions,
+                slots = slots,
+                contentPadding = contentPadding,
+                scrollToAnchor = binding.scrollToAnchor,
+                documentRevision = document.revision,
+            )
+        }
     } else {
         NativeHtmlDocument(
             content = document.content,

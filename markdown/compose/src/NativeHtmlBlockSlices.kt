@@ -170,6 +170,10 @@ internal constructor(
     fun resolveAnchorIndex(anchor: String): Int? =
         resolveNativeHtmlAnchorSliceIndex(document, slices, anchor)
 
+    fun expandHeading(heading: NativeHtmlHeading) {
+        heading.details.forEach { expandedDetails[it] = true }
+    }
+
     fun expandAncestorsForAnchor(anchor: String) {
         val target = document.resolveAnchor(anchor) ?: return
         target.ancestorKeys.forEach { expandedDetails[it] = true }
@@ -321,3 +325,35 @@ fun NativeHtmlBlockItem(
         SelectionContainer(modifier = modifier.fillMaxWidth()) { blockContent(Modifier) }
     }
 }
+
+/** Positions use actual viewport slices, including headings without an explicit HTML anchor. */
+@Immutable
+data class NativeHtmlHeading(
+    val title: String,
+    val level: Int,
+    val block: Int,
+    val details: List<String>,
+)
+
+fun nativeHtmlHeadings(slices: List<NativeHtmlBlockSlice>, dark: Boolean): List<NativeHtmlHeading> =
+    buildList {
+        fun visit(node: HtmlNode, block: Int, details: List<String>) {
+            if (
+                node !is HtmlElement ||
+                    node.isHidden(dark) ||
+                    node.tag in setOf("pre", "code", "svg")
+            )
+                return
+            if (node.tag.length == 2 && node.tag[0] == 'h' && node.tag[1] in '1'..'6') {
+                val title = node.textContent().trim().take(240)
+                if (title.isNotBlank())
+                    add(NativeHtmlHeading(title, node.tag[1].digitToInt(), block, details))
+                return
+            }
+            val parents = if (node.tag == "details") details + node.key else details
+            node.children.forEach { visit(it, block, parents) }
+        }
+        slices.forEachIndexed { index, slice ->
+            slice.nodes.forEach { visit(it, index, emptyList()) }
+        }
+    }

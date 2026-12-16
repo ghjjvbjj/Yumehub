@@ -4,11 +4,13 @@ plugins {
 }
 
 configure<com.android.build.api.dsl.LibraryExtension> {
+    sourceSets.getByName("test") { kotlin.directories += "test" }
     namespace = "moe.yumeyuka.yumehub.data"
 }
 
 dependencies {
     implementation(project(":core:model"))
+    testImplementation("junit:junit:4.13.2")
 
     implementation(libs.mmkv)
     implementation(libs.koin.android)

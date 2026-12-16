@@ -36,6 +36,21 @@ class GithubMarkdownRepository(
     val viewerLogin: String
         get() = tokenStore.accountLogin.value
 
+    /** Opaque storage partition. Reauthorization and account switches invalidate old copies. */
+    val offlineNamespace: String?
+        get() =
+            with(tokenStore.responseCacheSession) {
+                synchronized(lock) {
+                    if (
+                        !persistenceEnabled ||
+                            account.isNullOrBlank() ||
+                            tokenStore.accessToken.value.isBlank()
+                    )
+                        null
+                    else id?.let { markdownSourceVersion("markdown:$account:$it") }
+                }
+            }
+
     private val htmlCache =
         MarkdownHtmlCache(
             tokenStore.accountLogin.value,

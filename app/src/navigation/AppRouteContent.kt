@@ -327,7 +327,18 @@ internal fun AppRouteContent(route: AppRoute, navigator: AppNavigator) {
                         )
                     },
                 )
-            is EditorRoute -> EditorPage(route.session)
+            is EditorRoute ->
+                EditorPage(
+                    route.session,
+                    onCommit = { file, oid ->
+                        openRoute(CommitDetailRoute(file.owner, file.name, oid))
+                    },
+                    onPrevious = { file, oid ->
+                        openRoute(
+                            WorkspacesRoute(file.owner, file.name, oid, file.path, file = true),
+                        )
+                    },
+                )
             is FollowingRoute ->
                 FollowingPage(
                     route.login,

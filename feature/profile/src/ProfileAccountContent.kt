@@ -89,6 +89,7 @@ internal fun LazyListScope.ProfileAccountContent(
                 )
             }
         }
+        profileContributionItem(profile)
         profileReadmeItems(profile, readmeDocument, readmeRetrying, onRetryReadme)
     }
 }

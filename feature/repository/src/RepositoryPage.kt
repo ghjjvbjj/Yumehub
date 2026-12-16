@@ -354,6 +354,13 @@ fun RepositoryPage(
             listState = listState,
             itemSpacing = 0.dp,
             actions = {
+                if (!overviewActions) {
+                    readmeDocument?.ReadingTools(
+                        listState,
+                        if (activeRepo != null) 2 else 1,
+                        currentReadmeAnchor,
+                    )
+                }
                 if (overviewActions)
                     Box {
                         var creating by remember(viewModel, pageKey) { mutableStateOf(false) }

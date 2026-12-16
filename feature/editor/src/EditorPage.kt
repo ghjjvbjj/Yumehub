@@ -29,6 +29,7 @@ import moe.yumeyuka.yumehub.ui.component.placeholders.LoadingContent
 import moe.yumeyuka.yumehub.ui.component.placeholders.ReadingTextPlaceholder
 import moe.yumeyuka.yumehub.ui.navigation.AppPage
 import moe.yumeyuka.yumehub.ui.navigation.EditorFileReadStatus
+import moe.yumeyuka.yumehub.ui.navigation.EditorRevision
 import moe.yumeyuka.yumehub.ui.navigation.EditorSession
 import moe.yumeyuka.yumehub.ui.navigation.EditorSessionKind
 import moe.yumeyuka.yumehub.ui.navigation.LocalAppPageHost
@@ -37,12 +38,20 @@ import moe.yumeyuka.yumehub.ui.navigation.LocalEditorContentInsets
 import moe.yumeyuka.yumehub.ui.navigation.LocalEditorHeaderHeight
 
 @Composable
-fun EditorPage(session: EditorSession) {
-    key(session) { EditorSessionPage(session) }
+fun EditorPage(
+    session: EditorSession,
+    onCommit: (EditorRevision, String) -> Unit,
+    onPrevious: (EditorRevision, String) -> Unit,
+) {
+    key(session) { EditorSessionPage(session, onCommit, onPrevious) }
 }
 
 @Composable
-private fun EditorSessionPage(session: EditorSession) {
+private fun EditorSessionPage(
+    session: EditorSession,
+    onCommit: (EditorRevision, String) -> Unit,
+    onPrevious: (EditorRevision, String) -> Unit,
+) {
     val host = requireNotNull(LocalAppPageHost.current)
     val commonStrings = LocalAppStrings.current.Common
     val markdown = session.markdownState
@@ -57,6 +66,13 @@ private fun EditorSessionPage(session: EditorSession) {
     val fileReadStatus = session.fileReadStatus
     val fileReady = fileReadStatus == null
     val enabled = fileReady && session.editable && !session.submitting && !session.closeRequested
+    val revision =
+        session.revision?.takeIf {
+            fileReady && !session.editable && !session.readingOriginal && !session.closeRequested
+        }
+    val tools = remember(revision) { CodeLineTools() }
+    if (tools.jumping) GoToLineDialog(session, onDismiss = { tools.jumping = false })
+    if (revision != null) BlameSheet(revision, tools, onCommit, onPrevious)
     LoadFailureToast(session.error, session.error.orEmpty())
 
     LaunchedEffect(session.closeRequested, session.submitting, host.backEnabled) {
@@ -73,6 +89,17 @@ private fun EditorSessionPage(session: EditorSession) {
         actions = {
             EditorTopBarActions(
                 session = session,
+                onGoToLine = {
+                    if (searching) dismissSearch()
+                    tools.jumping = true
+                },
+                onBlame =
+                    revision?.let {
+                        {
+                            if (searching) dismissSearch()
+                            tools.lines = selectedLines(session.source, markdown.value.selection)
+                        }
+                    },
                 onSearch = { if (searching) dismissSearch() else searching = true },
             )
         },
@@ -122,11 +149,19 @@ private fun EditorSessionPage(session: EditorSession) {
                                     CodeTextEditor(
                                         state = markdown,
                                         onSourceChange = session::changeSource,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.fillMaxSize().codeFontZoom(session),
                                         language = session.language,
                                         editable = enabled,
                                         wordWrap = session.wordWrap,
                                         lineNumbers = session.lineNumbers,
+                                        onLinePress =
+                                            if (revision != null && !searching)
+                                                ({ line -> tools.lines = line..line })
+                                            else null,
+                                        lineAge =
+                                            tools.blame?.let { blame ->
+                                                { line -> blame.at(line)?.age }
+                                            },
                                         fontSize = session.fontSize,
                                         searching = searching,
                                         searchHighlights =

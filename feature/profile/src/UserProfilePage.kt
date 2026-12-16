@@ -128,6 +128,7 @@ fun UserProfilePage(
                     )
                 }
             }
+            profileContributionItem(current)
             profileReadmeItems(
                 current,
                 readmeDocument,

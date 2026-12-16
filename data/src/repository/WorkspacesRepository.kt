@@ -348,6 +348,28 @@ class WorkspacesRepository(
         return withContext(Dispatchers.Default) { parseWorkspaceFilePreview(repository) }
     }
 
+    suspend fun loadBlame(
+        account: String,
+        owner: String,
+        name: String,
+        revision: String,
+        path: String,
+    ): WorkspaceBlame {
+        require(isRepositoryContentPath(path))
+        val session = GithubGraphQlSession(api, tokens, account)
+        val result =
+            session.execute(
+                BlameQuery,
+                buildJsonObject {
+                    put("owner", owner)
+                    put("name", name)
+                    put("revision", revision)
+                    put("path", path)
+                },
+            )
+        return withContext(Dispatchers.Default) { parseBlame(result, revision) }
+    }
+
     suspend fun loadFile(
         account: String,
         owner: String,

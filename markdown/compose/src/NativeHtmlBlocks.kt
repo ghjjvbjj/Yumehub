@@ -241,21 +241,11 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
             return
         }
         HtmlSemanticKind.MERMAID -> {
-            NativeHtmlCode(
-                element = element,
-                context = aligned,
-                modifier = modifier,
-                source = element.semantic.mermaid?.source,
-            )
+            NativeMermaid(element, aligned, modifier)
             return
         }
         HtmlSemanticKind.MATH -> {
-            NativeHtmlCode(
-                element = element,
-                context = aligned,
-                modifier = modifier,
-                source = element.semantic.math?.source,
-            )
+            NativeMath(element, aligned, modifier)
             return
         }
         else -> Unit
@@ -314,6 +304,10 @@ internal fun NativeHtmlBlock(element: HtmlElement, context: NativeHtmlRenderCont
         "summary",
         "figcaption",
         "address" -> {
+            if (element.children.any { it is HtmlElement && it.semantic.math?.display == true }) {
+                NativeHtmlChildren(element.children, aligned, modifier)
+                return
+            }
             val title = element.hasClass("markdown-alert-title")
             val base =
                 if (title)

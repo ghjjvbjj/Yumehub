@@ -5,7 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.UUID
+import moe.yumeyuka.yumehub.data.repository.WorkspaceBlame
 import moe.yumeyuka.yumehub.ui.component.MarkdownEditorState
+
+class EditorRevision(
+    val owner: String,
+    val name: String,
+    val path: String,
+    val permalink: String,
+    val loadBlame: suspend () -> WorkspaceBlame,
+)
 
 enum class EditorSessionKind {
     Markdown,
@@ -52,6 +61,7 @@ class EditorSession(
     }
 
     private var disposed = false
+    var revision by mutableStateOf<EditorRevision?>(null)
     var fileReadStatus by mutableStateOf<EditorFileReadStatus?>(null)
     var readingOriginal by mutableStateOf(false)
     var readHtml by mutableStateOf<String?>(null)
