@@ -49,6 +49,22 @@ class NativeHtmlBlockSlicesTest {
     }
 
     @Test
+    fun longDocumentsOnlyIndexAnchorTargetsIncludingInlineAndUnwrappedNodes() {
+        val paragraphs = "<p>Some <em>styled</em> text.</p>".repeat(1000)
+        val doc =
+            GithubHtmlParser.parse(
+                "<article id='top'>$paragraphs<p><a name='end'>End</a></p></article>",
+            )
+        val slices = nativeHtmlBlockSlices(doc, false)
+        assertEquals(1001, slices.size)
+        assertEquals(2, slices.sumOf { it.anchorKeys.size })
+        assertEquals(0, resolveNativeHtmlAnchorSliceIndex(doc, slices, "top"))
+        assertEquals(1000, resolveNativeHtmlAnchorSliceIndex(doc, slices, "end"))
+        val plain = GithubHtmlParser.parse("<div><p>Hello</p><p>World</p></div>")
+        assertTrue(nativeHtmlBlockSlices(plain, false).all { it.anchorKeys.isEmpty() })
+    }
+
+    @Test
     fun keepsFloatContextTogetherInSingleSlice() {
         val html =
             """

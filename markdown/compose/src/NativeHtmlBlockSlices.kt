@@ -59,20 +59,25 @@ private fun HtmlElement.isUnwrappableFlowContainer(dark: Boolean): Boolean {
     return children.any { it !is HtmlElement || !it.isHidden(dark) }
 }
 
-private fun collectNodeKeys(nodes: List<HtmlNode>, out: MutableSet<String>) {
-    val stack = ArrayDeque<HtmlNode>()
-    nodes.forEach(stack::addLast)
-    while (stack.isNotEmpty()) {
-        val node = stack.removeLast()
-        out.add(node.key)
-        if (node is HtmlElement) node.children.forEach(stack::addLast)
-    }
-}
-
 /** 将文档拆分为顶层可虚拟化切片；纯结构容器会展开，浮图上下文保持在同一切片内以维持图文绕排。 */
 fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtmlBlockSlice> {
     val result = mutableListOf<NativeHtmlBlockSlice>()
     val pendingAnchors = linkedSetOf<String>()
+    val targets = document.anchors.values.mapTo(hashSetOf()) { it.nodeKey }
+
+    // Only id/name targets can be resolved. Plain paragraphs need no per-node index.
+    fun sliceAnchors(nodes: List<HtmlNode>): Set<String> {
+        if (targets.isEmpty()) return emptySet()
+        fun collect(node: HtmlNode) {
+            if (node !is HtmlElement) return
+            if (node.key in targets) pendingAnchors.add(node.key)
+            node.children.forEach { collect(it) }
+        }
+        nodes.forEach { collect(it) }
+        val keys = pendingAnchors.toSet()
+        pendingAnchors.clear()
+        return keys
+    }
 
     fun emit(
         nodes: List<HtmlNode>,
@@ -84,15 +89,11 @@ fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtm
         val groups = htmlFlowGroups(visible)
         if (groups.isEmpty()) return
         if (groups.any { nativeHtmlFloatImages(it, dark).isNotEmpty() }) {
-            val keys = linkedSetOf<String>()
-            keys.addAll(pendingAnchors)
-            pendingAnchors.clear()
-            collectNodeKeys(visible, keys)
             result +=
                 NativeHtmlBlockSlice(
                     key = "float:${groups.first().first().key}",
                     nodes = visible,
-                    anchorKeys = keys,
+                    anchorKeys = sliceAnchors(visible),
                     ancestorAlign = align,
                     ancestorDirection = direction,
                     ancestorClasses = classes,
@@ -103,7 +104,7 @@ fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtm
         groups.forEach { group ->
             val element = group.singleOrNull() as? HtmlElement
             if (element != null && element.isUnwrappableFlowContainer(dark)) {
-                pendingAnchors.add(element.key)
+                if (element.key in targets) pendingAnchors.add(element.key)
                 val nextAlign = nativeHtmlTextAlign(element) ?: align
                 val nextDirection =
                     when (element.attr("dir")) {
@@ -118,15 +119,11 @@ fun nativeHtmlBlockSlices(document: HtmlDocument, dark: Boolean): List<NativeHtm
                     if (element?.tag == "ol" || element?.tag == "ul") element.listChunks(16)
                     else null
                 fun appendSlice(nodes: List<HtmlNode>, continuation: Boolean) {
-                    val keys = linkedSetOf<String>()
-                    keys.addAll(pendingAnchors)
-                    pendingAnchors.clear()
-                    collectNodeKeys(nodes, keys)
                     result +=
                         NativeHtmlBlockSlice(
                             key = nodes.first().key,
                             nodes = nodes,
-                            anchorKeys = keys,
+                            anchorKeys = sliceAnchors(nodes),
                             ancestorAlign = align,
                             ancestorDirection = direction,
                             ancestorClasses = classes,
@@ -341,7 +338,9 @@ fun nativeHtmlHeadings(slices: List<NativeHtmlBlockSlice>, dark: Boolean): List<
             if (
                 node !is HtmlElement ||
                     node.isHidden(dark) ||
-                    node.tag in setOf("pre", "code", "svg")
+                    node.tag == "pre" ||
+                    node.tag == "code" ||
+                    node.tag == "svg"
             )
                 return
             if (node.tag.length == 2 && node.tag[0] == 'h' && node.tag[1] in '1'..'6') {

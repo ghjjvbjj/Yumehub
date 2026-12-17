@@ -1,9 +1,20 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.*
 import org.junit.Test
 
 class NativeMarkdownSvgPolicyTest {
+    @Test
+    fun zoomOnlyPansWhereFittedImageOverflowsViewport() {
+        val viewport = IntSize(400, 800)
+        val pan = Offset(1000f, -1000f)
+        assertEquals(Offset(200f, 0f), imagePanOffset(viewport, 5f, 2f, pan))
+        assertEquals(Offset(0f, -400f), imagePanOffset(viewport, 0.2f, 2f, pan))
+        assertEquals(Offset.Zero, imagePanOffset(viewport, 1f, 1f, pan))
+    }
+
     @Test
     fun densityAndCapApplyToBothAxesWithoutReplacingCssDimensions() {
         assertEquals(SvgPixelSize(301, 100), svgPixelSize(100.25f, 33.25f, 3f))

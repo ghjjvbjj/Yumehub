@@ -26,7 +26,9 @@ fun collectNativeHtmlImageCandidates(
     dark: Boolean,
     pixelRatio: Float,
     viewportWidthCssPx: Float,
+    limit: Int = Int.MAX_VALUE,
 ): List<NativeHtmlImageCandidate> {
+    if (limit <= 0) return emptyList()
     val seen = LinkedHashSet<String>()
     val result = ArrayList<NativeHtmlImageCandidate>()
 
@@ -47,11 +49,18 @@ fun collectNativeHtmlImageCandidates(
                 if (img != null && !img.isHidden(dark)) recordImage(img, node)
             }
             "img" -> recordImage(node, picture)
-            else -> node.children.forEach { visit(it, picture = null) }
+            else ->
+                for (child in node.children) {
+                    visit(child, picture = null)
+                    if (result.size >= limit) break
+                }
         }
     }
 
-    document.children.forEach { visit(it, picture = null) }
+    for (node in document.children) {
+        visit(node, picture = null)
+        if (result.size >= limit) break
+    }
     return result
 }
 

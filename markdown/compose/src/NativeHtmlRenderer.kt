@@ -87,14 +87,16 @@ fun NativeHtmlViewport(
 ) {
     val latestActions by rememberUpdatedState(actions)
     var ready by remember(content, documentRevision) { mutableStateOf(false) }
-    var requestedAnchor by remember { mutableStateOf<String?>(null) }
+    var requestedAnchor by
+        remember(content, documentRevision, scrollToAnchor) { mutableStateOf(scrollToAnchor) }
     var anchorRequestVersion by remember { mutableIntStateOf(0) }
-    val openAnchor: (String) -> Unit = remember {
-        { anchor ->
-            requestedAnchor = anchor
-            anchorRequestVersion++
+    val openAnchor: (String) -> Unit =
+        remember(content, documentRevision, scrollToAnchor) {
+            { anchor ->
+                requestedAnchor = anchor
+                anchorRequestVersion++
+            }
         }
-    }
     val blocksState =
         rememberNativeHtmlBlocksState(
             content = content,
@@ -104,13 +106,13 @@ fun NativeHtmlViewport(
             onOpenAnchor = openAnchor,
             documentRevision = documentRevision,
         )
-    LaunchedEffect(scrollToAnchor) {
-        if (scrollToAnchor != null) {
-            requestedAnchor = scrollToAnchor
-            anchorRequestVersion++
-        }
-    }
-    LaunchedEffect(content, blocksState, requestedAnchor, anchorRequestVersion) {
+    LaunchedEffect(
+        content,
+        documentRevision,
+        scrollToAnchor,
+        requestedAnchor,
+        anchorRequestVersion,
+    ) {
         val anchor = requestedAnchor ?: return@LaunchedEffect
         blocksState.expandAncestorsForAnchor(anchor)
         val index = blocksState.resolveAnchorIndex(anchor) ?: return@LaunchedEffect
@@ -164,19 +166,23 @@ private fun NativeHtmlContainer(
     val minimumHeight = with(density) { 1.toDp() }
     val latestActions by rememberUpdatedState(actions)
     var ready by remember(content, documentRevision) { mutableStateOf(false) }
-    var requestedAnchor by remember { mutableStateOf<String?>(null) }
+    var requestedAnchor by
+        remember(content, documentRevision, scrollToAnchor) { mutableStateOf(scrollToAnchor) }
     var anchorRequestVersion by remember { mutableIntStateOf(0) }
-    val openAnchor: (String) -> Unit = remember {
-        { anchor ->
-            requestedAnchor = anchor
-            anchorRequestVersion++
+    val openAnchor: (String) -> Unit =
+        remember(content, documentRevision, scrollToAnchor) {
+            { anchor ->
+                requestedAnchor = anchor
+                anchorRequestVersion++
+            }
         }
-    }
-    LaunchedEffect(scrollToAnchor) {
-        requestedAnchor = scrollToAnchor
-        anchorRequestVersion++
-    }
-    LaunchedEffect(content, requestedAnchor, anchorRequestVersion) {
+    LaunchedEffect(
+        content,
+        documentRevision,
+        scrollToAnchor,
+        requestedAnchor,
+        anchorRequestVersion,
+    ) {
         val target = requestedAnchor?.let(content::resolveAnchor) ?: return@LaunchedEffect
         // 锚点位于折叠内容时先展开祖先；等实际布局完成后再向父容器请求可见。
         target.ancestorKeys.forEach { expanded[it] = true }

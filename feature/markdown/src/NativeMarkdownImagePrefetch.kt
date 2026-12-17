@@ -5,7 +5,6 @@ import android.util.LruCache
 import androidx.compose.ui.unit.IntSize
 import com.github.panpf.sketch.SingletonSketch
 import com.github.panpf.sketch.request.ImageResult
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,12 +13,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import moe.yumeyuka.markdown.compose.NativeHtmlImageCandidate
 import moe.yumeyuka.markdown.compose.collectNativeHtmlImageCandidates
 import moe.yumeyuka.markdown.core.HtmlDocument
@@ -96,13 +95,13 @@ internal object NativeMarkdownImageMetaCache {
 }
 
 private class InFlightImageProbe(val deferred: Deferred<NativeMarkdownImageSource>) {
-    val waiters = AtomicInteger(0)
+    var waiters = 0
 }
 
 /** 单飞探测协调器：并发的预取任务与正文节点共享同一次网络请求；全部等待者取消时取消底层调用。 */
 internal object NativeMarkdownImageCoordinator {
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inFlight = ConcurrentHashMap<String, InFlightImageProbe>()
+    private val inFlight = mutableMapOf<String, InFlightImageProbe>()
 
     suspend fun resolveRemoteSource(
         client: OkHttpClient,
@@ -156,92 +155,40 @@ internal object NativeMarkdownImageCoordinator {
         key: String,
         loader: suspend () -> NativeMarkdownImageSource,
     ): NativeMarkdownImageSource {
-        while (true) {
-            val existing = inFlight[key]
-            val entry =
-                if (existing != null) {
-                    existing
-                } else {
-                    val created =
+        currentCoroutineContext().ensureActive()
+        val entry =
+            synchronized(inFlight) {
+                inFlight
+                    .getOrPut(key) {
                         InFlightImageProbe(
                             probeScope.async(start = CoroutineStart.LAZY) {
-                                try {
-                                    loader()
-                                } finally {
-                                    inFlight.remove(key)
-                                }
+                                NativeMarkdownImageMetaCache.getSource(key) ?: loader()
                             },
                         )
-                    val winner = inFlight.putIfAbsent(key, created)
-                    if (winner != null) {
-                        created.deferred.cancel()
-                        winner
-                    } else {
-                        created
                     }
+                    .also { it.waiters++ }
+            }
+        return try {
+            entry.deferred.await()
+        } finally {
+            // Registration and removal share one lock. A cancelled worker cannot remove its
+            // successor.
+            val last =
+                synchronized(inFlight) {
+                    entry.waiters--
+                    if (entry.waiters == 0) inFlight.remove(key)
+                    entry.waiters == 0
                 }
-            if (entry.waiters.incrementAndGet() <= 0) {
-                // 极小竞态窗口内该条目刚被取消，重试获取新条目。
-                inFlight.remove(key, entry)
-                continue
-            }
-            if (entry.deferred.isCancelled) {
-                entry.waiters.decrementAndGet()
-                inFlight.remove(key, entry)
-                continue
-            }
-            var released = false
-            return try {
-                entry.deferred.await()
-            } catch (cancelled: CancellationException) {
-                released = true
-                if (entry.waiters.decrementAndGet() == 0 && !entry.deferred.isCompleted) {
-                    inFlight.remove(key, entry)
-                    entry.deferred.cancel()
-                }
-                throw cancelled
-            } finally {
-                if (!released) entry.waiters.decrementAndGet()
-            }
+            if (last) entry.deferred.cancel()
         }
     }
 }
 
-private const val InitialImagePrefetchCount = 8
-private const val BackgroundImagePrefetchCount = 24
-private const val InitialImageWaitTimeoutMs = 350L
-private const val PriorityPrefetchConcurrency = 6
-private const val BackgroundPrefetchConcurrency = 3
+private const val PrefetchLimit = 32
+private val prefetchPermits = Semaphore(6)
 
-/** 预取首屏关键图片并等待有限时间，确保正文首帧已有固有尺寸与内存缓存， 避免正文先按 0px/16dp 排版再被异步图片顶开重组；超时后不取消进行中的下载，立即放行正文显示。 */
-internal suspend fun prefetchInitialMarkdownImages(
-    context: Context,
-    client: OkHttpClient,
-    cacheNamespace: String,
-    document: HtmlDocument,
-    dark: Boolean,
-    density: Float,
-    viewportWidthCssPx: Float,
-    backgroundScope: CoroutineScope,
-) {
-    val candidates =
-        collectNativeHtmlImageCandidates(document, dark, density, viewportWidthCssPx)
-            .take(InitialImagePrefetchCount)
-    if (candidates.isEmpty()) return
-    val appContext = context.applicationContext
-    val semaphore = Semaphore(PriorityPrefetchConcurrency)
-    val jobs = candidates.map { candidate ->
-        backgroundScope.launch(Dispatchers.IO) {
-            semaphore.withPermit {
-                prefetchOneMarkdownImage(appContext, client, cacheNamespace, candidate, density)
-            }
-        }
-    }
-    withTimeoutOrNull(InitialImageWaitTimeoutMs) { jobs.joinAll() }
-}
-
-/** 后台预取文档中其余图片，滑动浏览长 README 时直接命中尺寸与解码缓存。 */
-internal suspend fun prefetchRemainingMarkdownImages(
+/** One bounded walk per document. Visible image requests never queue behind speculative work. */
+internal suspend fun prefetchMarkdownImages(
     context: Context,
     client: OkHttpClient,
     cacheNamespace: String,
@@ -252,25 +199,37 @@ internal suspend fun prefetchRemainingMarkdownImages(
 ) =
     withContext(Dispatchers.IO) {
         val candidates =
-            collectNativeHtmlImageCandidates(document, dark, density, viewportWidthCssPx)
-                .take(InitialImagePrefetchCount + BackgroundImagePrefetchCount)
-        if (candidates.isEmpty()) return@withContext
-        val appContext = context.applicationContext
-        val semaphore = Semaphore(BackgroundPrefetchConcurrency)
-        val jobs = candidates.map { candidate ->
+            collectNativeHtmlImageCandidates(
+                document,
+                dark,
+                density,
+                viewportWidthCssPx,
+                limit = PrefetchLimit,
+            )
+        val cursor = AtomicInteger()
+        repeat(minOf(3, candidates.size)) {
             launch {
-                semaphore.withPermit {
-                    prefetchOneMarkdownImage(
-                        appContext,
-                        client,
-                        cacheNamespace,
-                        candidate,
-                        density,
-                    )
+                while (true) {
+                    ensureActive()
+                    val image = candidates.getOrNull(cursor.getAndIncrement()) ?: break
+                    prefetchPermits.withPermit {
+                        try {
+                            prefetchOneMarkdownImage(
+                                context,
+                                client,
+                                cacheNamespace,
+                                image,
+                                density,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // A visible slot owns the error UI and retry for its image.
+                        }
+                    }
                 }
             }
         }
-        jobs.joinAll()
     }
 
 private suspend fun prefetchOneMarkdownImage(
@@ -283,18 +242,12 @@ private suspend fun prefetchOneMarkdownImage(
     val primaryUrl = candidate.url.takeIf { nativeMarkdownHttpsUri(it) != null } ?: return
     val fallbackUrl = candidate.fallbackUrl?.takeIf { nativeMarkdownHttpsUri(it) != null }
     val source =
-        try {
-            NativeMarkdownImageCoordinator.resolveRemoteSource(
-                client,
-                cacheNamespace,
-                primaryUrl,
-                fallbackUrl,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return
-        }
+        NativeMarkdownImageCoordinator.resolveRemoteSource(
+            client,
+            cacheNamespace,
+            primaryUrl,
+            fallbackUrl,
+        )
     when (source) {
         is NativeMarkdownImageSource.Svg -> {
             if (source.document.typing == null && source.document.rectAnimation == null) {

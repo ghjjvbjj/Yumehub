@@ -1,7 +1,6 @@
 package moe.yumeyuka.yumehub.feature.markdown
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,10 +16,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -63,6 +59,7 @@ internal data class NativeMarkdownDocumentState(
     val loading: Boolean,
     val failure: NativeMarkdownFailure?,
     val requestEnabled: Boolean,
+    val mediaActive: Boolean,
     val retry: () -> Unit,
 ) {
     fun owns(document: NativeMarkdownDocument): Boolean =
@@ -181,8 +178,6 @@ internal fun rememberNativeMarkdownDocument(
         remember(session, retry) {
             if (retry == 0) "session:$session" else "session:$session:r$retry"
         }
-    val prefetchScope = remember(revision) { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-    DisposableEffect(prefetchScope) { onDispose { prefetchScope.cancel() } }
     val cachedDocument =
         remember(request, viewerLogin, retry, documentCache, session) {
             documentCache.bindSession(session)
@@ -259,17 +254,6 @@ internal fun rememberNativeMarkdownDocument(
                 parsed = parse(html)
             }
             ensureActive()
-            prefetchInitialMarkdownImages(
-                context = context,
-                client = client,
-                cacheNamespace = cacheNamespace,
-                document = parsed,
-                dark = dark,
-                density = density,
-                viewportWidthCssPx = viewportWidthCssPx,
-                backgroundScope = prefetchScope,
-            )
-            ensureActive()
             if (latestAccount.value() && latestRevision.value === revision) {
                 val cached = documentCache.put(request, viewerLogin, html, parsed)
                 document =
@@ -301,10 +285,11 @@ internal fun rememberNativeMarkdownDocument(
             }
         }
     }
-    LaunchedEffect(document, dark, cacheNamespace, requestEnabled) {
+    val mediaActive = requestEnabled && rememberNativeMarkdownResumed()
+    LaunchedEffect(revision, document, dark, density, viewportWidthCssPx, mediaActive) {
         val current = document ?: return@LaunchedEffect
-        if (!requestEnabled) return@LaunchedEffect
-        prefetchRemainingMarkdownImages(
+        if (!mediaActive || !latestAccount.value()) return@LaunchedEffect
+        prefetchMarkdownImages(
             context = context,
             client = client,
             cacheNamespace = cacheNamespace,
@@ -315,7 +300,16 @@ internal fun rememberNativeMarkdownDocument(
         )
     }
     val onRetry: () -> Unit = remember(request) { { retry++ } }
-    return remember(request, revision, document, loading, failure, requestEnabled, onRetry) {
+    return remember(
+        request,
+        revision,
+        document,
+        loading,
+        failure,
+        requestEnabled,
+        mediaActive,
+        onRetry,
+    ) {
         NativeMarkdownDocumentState(
             request = request,
             revision = revision,
@@ -323,6 +317,7 @@ internal fun rememberNativeMarkdownDocument(
             loading = loading,
             failure = failure,
             requestEnabled = requestEnabled,
+            mediaActive = mediaActive,
             retry = onRetry,
         )
     }

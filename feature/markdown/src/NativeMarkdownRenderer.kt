@@ -141,12 +141,11 @@ internal fun NativeMarkdownBoundContent(
             onReady = onReady,
             onRenderFailure = onRenderFailure,
         )
-    val resumed = rememberNativeMarkdownResumed()
     val slots =
         rememberNativeMarkdownSlots(
             isCurrentDocument = binding.ownsDocument,
             isInteractive = binding.allowsInteraction,
-            mediaActive = binding.allowsInteraction() && resumed,
+            mediaActive = binding.allowsInteraction() && state.mediaActive,
             resourceRevision = document.revision,
             cacheNamespace = document.cacheNamespace,
         )

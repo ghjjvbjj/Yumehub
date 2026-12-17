@@ -40,6 +40,25 @@ class NativeHtmlImageParagraphTest {
         )
 
     @Test
+    fun prefetchLimitCountsOnlyDistinctVisibleImagesInReadingOrder() {
+        val doc =
+            GithubHtmlParser.parse(
+                """
+                <div><img src="https://example.org/dark.png#gh-dark-mode-only">
+                <img src="https://example.org/a"><img src="https://example.org/a">
+                <p><img src="https://example.org/b"><img src="https://example.org/c"></p></div>
+                <img src="https://example.org/d">
+                """
+                    .trimIndent(),
+            )
+        fun urls(limit: Int) =
+            collectNativeHtmlImageCandidates(doc, false, 1f, 400f, limit).map { it.url }
+        assertTrue(urls(0).isEmpty())
+        assertEquals(listOf("https://example.org/a", "https://example.org/b"), urls(2))
+        assertEquals(4, urls(Int.MAX_VALUE).size)
+    }
+
+    @Test
     fun githubCodeWrappedIconsRespectAutomaticHeightLimit() {
         val html =
             """<p><code><img src="https://example.org/a.png" height="20" style="max-width:100%;height:auto;max-height:20px"></code> <code><img src="https://example.org/b.png" height="20"></code></p>"""

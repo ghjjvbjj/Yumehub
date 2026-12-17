@@ -27,6 +27,7 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -378,6 +379,63 @@ class NativeMarkdownSvgRenderingTest {
             } != null
         }
         assertEquals(0, failures.get())
+    }
+
+    @Test
+    fun sharedProbeContinuesForVisibleImageAndOnlyCancelsAfterLastWaiterLeaves() = runBlocking {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val canceled = CountDownLatch(1)
+        val requests = AtomicInteger()
+        val client =
+            OkHttpClient.Builder()
+                .eventListener(
+                    object : EventListener() {
+                        override fun canceled(call: Call) {
+                            canceled.countDown()
+                        }
+                    },
+                )
+                .addInterceptor { chain ->
+                    requests.incrementAndGet()
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(fixture().toResponseBody("image/svg+xml".toMediaType()))
+                        .build()
+                }
+                .build()
+        val namespace = "shared-" + System.nanoTime()
+        fun subscribe() =
+            async(start = CoroutineStart.UNDISPATCHED) {
+                NativeMarkdownImageCoordinator.resolveRemoteSource(
+                    client,
+                    namespace,
+                    "https://fixture.invalid/probe",
+                )
+            }
+        val prefetch = subscribe()
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            val visible = subscribe()
+            prefetch.cancelAndJoin()
+            assertEquals(1L, canceled.count)
+            visible.cancelAndJoin()
+            assertTrue(canceled.await(2, TimeUnit.SECONDS))
+            val retry = subscribe()
+            val alsoVisible = subscribe()
+            retry.cancelAndJoin()
+            release.countDown()
+            assertTrue(alsoVisible.await() is NativeMarkdownImageSource.Svg)
+            assertEquals(2, requests.get())
+        } finally {
+            prefetch.cancel()
+            release.countDown()
+        }
     }
 
     @Test

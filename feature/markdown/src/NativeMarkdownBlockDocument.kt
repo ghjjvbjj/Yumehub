@@ -114,12 +114,11 @@ private fun rememberScopedNativeMarkdownBlockDocument(
                         if (isCurrentAccount() && revision === state.revision) renderFailed = true
                     },
                 )
-            val resumed = rememberNativeMarkdownResumed()
             val slots =
                 rememberNativeMarkdownSlots(
                     isCurrentDocument = binding.ownsDocument,
                     isInteractive = binding.allowsInteraction,
-                    mediaActive = binding.allowsInteraction() && resumed,
+                    mediaActive = binding.allowsInteraction() && state.mediaActive,
                     resourceRevision = document.revision,
                     cacheNamespace = document.cacheNamespace,
                 )

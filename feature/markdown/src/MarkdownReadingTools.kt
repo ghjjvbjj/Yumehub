@@ -20,6 +20,7 @@ import io.github.yumeyucca.lucide.Lucide
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.markdown.compose.*
@@ -56,58 +57,35 @@ internal fun MarkdownReadingTools(
     val readable =
         !request.preview && !url.isNullOrBlank() && !html.isNullOrBlank() && namespace != null
     val latest by rememberUpdatedState(current)
-    if (readable) {
-        val positionKey by
-            produceState<String?>(null, namespace, url, request.ref, html) {
-                value =
-                    withContext(Dispatchers.Default) {
-                        svgContentHash("$namespace\n$url\n${request.ref}\n$html")
-                    }
-            }
-        positionKey?.let { key ->
-            val prefs =
-                remember(context) {
-                    context.getSharedPreferences("markdown-reading", Context.MODE_PRIVATE)
-                }
-            LaunchedEffect(key, list, start) {
-                if (
-                    anchor == null &&
-                        list.firstVisibleItemIndex == 0 &&
-                        list.firstVisibleItemScrollOffset == 0
-                ) {
-                    val saved = prefs.getLong(key, -1L)
-                    val index = (saved ushr 32).toInt()
-                    if (saved >= 0 && index in blocks.slices.indices)
-                        list.scrollToItem(index + start, saved.toInt().coerceAtLeast(0))
-                }
-            }
-            DisposableEffect(key, list, start) {
-                onDispose {
-                    if (latest()) {
-                        val index = list.firstVisibleItemIndex - start
-                        val edit = prefs.edit()
-                        if (index in blocks.slices.indices)
-                            edit.putLong(
-                                key,
-                                (index.toLong() shl 32) or
-                                    list.firstVisibleItemScrollOffset.toLong(),
-                            )
-                        else edit.remove(key)
-                        if (prefs.all.size >= 128 && !prefs.contains(key))
-                            prefs.all.keys.firstOrNull()?.let { edit.remove(it) }
-                        edit.apply()
-                    }
-                }
-            }
-        }
-    }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var prepared by remember(blocks.slices, dark) { mutableStateOf<ReadingSections?>(null) }
+    val sections = prepared
+    if (sections == null && (readable || show)) {
+        LaunchedEffect(blocks.slices, dark) {
+            prepared =
+                withContext(Dispatchers.Default) {
+                    ReadingSections(nativeHtmlHeadings(blocks.slices, dark))
+                }
+        }
+    }
+    if (readable && sections != null) {
+        MarkdownReadingPositionEffect(
+            blocks,
+            sections,
+            request,
+            requireNotNull(namespace),
+            list,
+            start,
+            anchor,
+            current,
+        )
+    }
     FilledTonalIconButton(onClick = { show = true }, modifier = Modifier.size(40.dp)) {
         AppIcon(Lucide.List, contentDescription = labels.ReadingTools, size = 20.dp)
     }
     if (!show) return
-    val headings = remember(blocks.slices, dark) { nativeHtmlHeadings(blocks.slices, dark) }
+    val headings = sections?.headings.orEmpty()
     // Dialog lives in a separate layout tree; never register its text in the document selection.
     DisableSelection {
         AlertDialog(
@@ -215,4 +193,95 @@ internal fun MarkdownReadingTools(
             },
         )
     }
+}
+
+@Composable
+internal fun MarkdownReadingPositionEffect(
+    blocks: NativeHtmlBlocksState,
+    sections: ReadingSections,
+    request: MarkdownContent,
+    namespace: String,
+    list: LazyListState,
+    start: Int,
+    anchor: String?,
+    current: () -> Boolean,
+) {
+    val context = LocalContext.current
+    val prefs =
+        remember(context) { context.getSharedPreferences("markdown-reading", Context.MODE_PRIVATE) }
+    val url = requireNotNull(request.pageUrl)
+    val key =
+        remember(namespace, url, request.ref, request.readme) {
+            readingKey(namespace, url, request.ref, request.readme)
+        }
+    val latest by rememberUpdatedState(current)
+    val latestAnchor by rememberUpdatedState(anchor)
+    val count = blocks.slices.size
+    if (count == 0) return
+    val save =
+        remember(key, sections, start, list, prefs, count) {
+            var last: String? = null
+            var initialized = false
+            fun save() {
+                if (!latest()) return
+                val index = list.firstVisibleItemIndex - start
+                val offset = list.firstVisibleItemScrollOffset
+                val value =
+                    if (index in 0 until count && (start + index > 0 || offset > 0))
+                        sections.encode(index, offset)
+                    else null
+                if (initialized && value == last) return
+                initialized = true
+                last = value
+                val edit = prefs.edit()
+                if (value == null) edit.remove(key)
+                else {
+                    if (!prefs.contains(key)) {
+                        val entries = prefs.all
+                        if (entries.size >= 128) entries.keys.firstOrNull()?.let { edit.remove(it) }
+                    }
+                    edit.putString(key, value)
+                }
+                edit.apply()
+            }
+            ::save
+        }
+    val ready = remember(save) { mutableStateOf(false) }
+    LaunchedEffect(save) {
+        val position =
+            withContext(Dispatchers.IO) {
+                val saved = prefs.getString(key, null)
+                if (saved != null) sections.restore(saved, count)
+                else if (prefs.all.values.any { it is Long }) {
+                    // v1 used the complete HTML in its digest. Only pay that cost during migration.
+                    val oldKey = svgContentHash("$namespace\n$url\n${request.ref}\n${request.html}")
+                    val packed = prefs.getLong(oldKey, -1L)
+                    val index = (packed ushr 32).toInt()
+                    if (index in 0 until count && packed.toInt() >= 0) {
+                        prefs
+                            .edit()
+                            .remove(oldKey)
+                            .putString(key, sections.encode(index, packed.toInt()))
+                            .apply()
+                        ReadingPosition(index, packed.toInt())
+                    } else null
+                } else null
+            }
+        if (
+            position != null &&
+                latestAnchor == null &&
+                latest() &&
+                !list.isScrollInProgress &&
+                list.firstVisibleItemIndex == 0 &&
+                list.firstVisibleItemScrollOffset == 0
+        ) {
+            position.heading?.let(blocks::expandHeading)
+            list.requestScrollToItem(start + position.index, position.offset)
+        }
+        ready.value = true
+        snapshotFlow { list.isScrollInProgress }
+            .drop(1)
+            .collect { scrolling -> if (!scrolling) save() }
+    }
+    DisposableEffect(save) { onDispose { if (ready.value) save() } }
 }

@@ -29,7 +29,7 @@ data class MermaidDiagram(val direction: Direction, val nodes: List<Node>, val e
 
 private val graphHeader = Regex("(?:graph|flowchart)\\s+(LR|RL|TD|TB|BT)")
 private const val ID = "[a-zA-Z0-9_]+"
-private val graphNode = Regex("""($ID)(?:\[([^\[\]]+)]|\(([^()]+)\)|\{([^{}]+)})?""")
+private val graphNode = Regex("""($ID)(?:\[([^\[\]]+)\]|\(([^()]+)\)|\{([^{}]+)\})?""")
 private val graphArrow = Regex("""(-->|---|-\.->)(?:\|([^|]+)\|)?|--\s+([^>]+?)\s+-->""")
 private val participant = Regex("participant\\s+($ID)(?:\\s+as\\s+(.+))?")
 private val message = Regex("($ID)\\s*(--?>>)\\s*($ID)\\s*:\\s*(.+)")

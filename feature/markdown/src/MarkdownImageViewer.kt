@@ -26,9 +26,11 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -40,6 +42,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
+
+/** Restrict panning to the parts of a fitted image that overflow the viewport after zoom. */
+internal fun imagePanOffset(viewport: IntSize, aspect: Float, zoom: Float, pan: Offset): Offset {
+    if (aspect <= 0f || zoom <= 1f) return Offset.Zero
+    val width = minOf(viewport.width.toFloat(), viewport.height * aspect)
+    val height = minOf(viewport.height.toFloat(), viewport.width / aspect)
+    val dx = ((width * zoom - viewport.width) / 2f).coerceAtLeast(0f)
+    val dy = ((height * zoom - viewport.height) / 2f).coerceAtLeast(0f)
+    return Offset(
+        if (dx == 0f) 0f else pan.x.coerceIn(-dx, dx),
+        if (dy == 0f) 0f else pan.y.coerceIn(-dy, dy),
+    )
+}
 
 /** Leave short touches to the original link and scroll handlers. */
 internal fun Modifier.openImageOnLongPress(label: String, open: () -> Unit): Modifier = semantics {
@@ -185,13 +200,13 @@ internal fun MarkdownImageViewer(
                     Modifier.weight(1f)
                         .fillMaxWidth()
                         .clipToBounds()
+                        .onSizeChanged { offset = imagePanOffset(it, aspect, zoom, offset) }
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onDoubleTap = { position ->
                                     zoom = if (zoom > 1f) 1f else 2f
-                                    offset =
-                                        if (zoom == 1f) Offset.Zero
-                                        else Offset(size.width / 2f, size.height / 2f) - position
+                                    val pan = Offset(size.width / 2f, size.height / 2f) - position
+                                    offset = imagePanOffset(size, aspect, zoom, pan)
                                 },
                             )
                         }
@@ -200,10 +215,7 @@ internal fun MarkdownImageViewer(
                                 val next = (zoom * scale).coerceIn(1f, 6f)
                                 val focus = center - Offset(size.width / 2f, size.height / 2f)
                                 val moved = focus + (offset - focus) * (next / zoom) + pan
-                                val dx = size.width * (next - 1) / 2
-                                val dy = size.height * (next - 1) / 2
-                                offset =
-                                    Offset(moved.x.coerceIn(-dx, dx), moved.y.coerceIn(-dy, dy))
+                                offset = imagePanOffset(size, aspect, next, moved)
                                 zoom = next
                             }
                         },

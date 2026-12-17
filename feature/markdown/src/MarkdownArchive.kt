@@ -9,15 +9,23 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import moe.yumeyuka.markdown.compose.NativeHtmlImageCandidate
 import moe.yumeyuka.markdown.core.SvgResponseKind
 import moe.yumeyuka.markdown.core.classifySvgResponse
 import moe.yumeyuka.markdown.core.sanitizeSvgDocument
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 internal data class ArchivePage(
     val url: String,
@@ -59,7 +67,9 @@ internal class MarkdownArchive(private val root: File, private val namespace: St
             files().mapNotNull { file ->
                 try {
                     ZipFile(file).use { zip ->
-                        val meta = DataInputStream(zip.getInputStream(zip.getEntry("meta")))
+                        val entry = zip.getEntry("meta") ?: return@mapNotNull null
+                        if (zip.getEntry("page") == null) return@mapNotNull null
+                        val meta = DataInputStream(zip.getInputStream(entry))
                         ArchiveEntry(file, meta.readUTF(), meta.readInt(), meta.readInt())
                     }
                 } catch (_: IOException) {
@@ -76,7 +86,8 @@ internal class MarkdownArchive(private val root: File, private val namespace: St
     fun read(entry: ArchiveEntry): ArchivePage {
         require(entry.file.parentFile == dir)
         return ZipFile(entry.file).use { zip ->
-            val info = DataInputStream(zip.getInputStream(zip.getEntry("page")))
+            val entry = zip.getEntry("page") ?: throw IOException("Missing archive page")
+            val info = DataInputStream(zip.getInputStream(entry))
             val url = info.readUTF()
             val rootUrl = info.readUTF().ifEmpty { null }
             val ref = info.readUTF().ifEmpty { null }
@@ -115,6 +126,7 @@ internal class MarkdownArchive(private val root: File, private val namespace: St
         val id = svgContentHash("${page.url}\n${page.ref}\n${page.readme}")
         dir.mkdirs()
         val file = File(dir, "$id.zip")
+        val uniqueImages = images.distinctBy { it.url }
         val temp = File.createTempFile("copy-", ".tmp", dir)
         var count = 0
         var remaining = MaxImagesBytes
@@ -129,23 +141,41 @@ internal class MarkdownArchive(private val root: File, private val namespace: St
                 data.writeInt(html.size)
                 data.write(html)
                 zip.closeEntry()
-                for (image in images.distinctBy { it.url }.take(32)) {
+                // Bound resident bytes to three downloads and serialize ZIP writes in reading
+                // order.
+                for (batch in uniqueImages.take(32).chunked(3)) {
                     currentCoroutineContext().ensureActive()
                     if (!current()) throw CancellationException()
                     if (remaining <= 0) break
-                    val asset = fetch(image.url) ?: image.fallbackUrl?.let { fetch(it) } ?: continue
-                    if (asset.bytes.size !in 1..minOf(remaining, MaxResourceBytes)) continue
-                    zip.putNextEntry(ZipEntry("img/${svgContentHash(image.url)}"))
-                    data.writeBoolean(asset.svg)
-                    data.write(asset.bytes)
-                    zip.closeEntry()
-                    remaining -= asset.bytes.size
-                    count++
+                    coroutineScope {
+                        val downloads = batch.map { image ->
+                            async(Dispatchers.IO) {
+                                if (!current()) throw CancellationException()
+                                fetch(image.url)
+                                    ?: image.fallbackUrl
+                                        ?.takeIf { it != image.url }
+                                        ?.let {
+                                            if (!current()) throw CancellationException()
+                                            fetch(it)
+                                        }
+                            }
+                        }
+                        for ((index, download) in downloads.withIndex()) {
+                            val asset = download.await() ?: continue
+                            if (asset.bytes.size !in 1..minOf(remaining, MaxResourceBytes)) continue
+                            zip.putNextEntry(ZipEntry("img/${svgContentHash(batch[index].url)}"))
+                            data.writeBoolean(asset.svg)
+                            data.write(asset.bytes)
+                            zip.closeEntry()
+                            remaining -= asset.bytes.size
+                            count++
+                        }
+                    }
                 }
                 zip.putNextEntry(ZipEntry("meta"))
                 data.writeUTF(title)
                 data.writeInt(count)
-                data.writeInt(images.size)
+                data.writeInt(uniqueImages.size)
                 zip.closeEntry()
             }
             currentCoroutineContext().ensureActive()
@@ -164,7 +194,7 @@ internal class MarkdownArchive(private val root: File, private val namespace: St
                     ?.filter { it != dir && it.isDirectory }
                     ?.forEach { it.deleteRecursively() }
             }
-            return ArchiveEntry(file, title, count, images.size)
+            return ArchiveEntry(file, title, count, uniqueImages.size)
         } finally {
             temp.delete()
         }
@@ -176,47 +206,64 @@ private val imageClient by lazy {
     OkHttpClient.Builder().followSslRedirects(false).callTimeout(8, TimeUnit.SECONDS).build()
 }
 
-internal fun downloadArchiveImage(url: String): ArchiveAsset? {
+internal suspend fun downloadArchiveImage(url: String): ArchiveAsset? {
     if (nativeMarkdownHttpsUri(url) == null) return null
-    return try {
-        imageClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val body = response.body
-            if (
-                body.contentLength() > MaxResourceBytes ||
-                    body.source().request(MaxResourceBytes + 1L)
-            )
-                return null
-            val bytes = body.source().readByteArray()
-            val prefix = bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
-            when (
-                classifySvgResponse(
-                    true,
-                    body.contentType()?.toString(),
-                    prefix,
-                    bytes.size.toLong(),
-                )
-            ) {
-                SvgResponseKind.SVG ->
-                    if (
-                        bytes.size <= 1_000_000 &&
-                            sanitizeSvgDocument(bytes.decodeToString()) != null
-                    )
-                        ArchiveAsset(true, bytes)
-                    else null
-                SvgResponseKind.BITMAP -> {
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                    if (options.outWidth in 1..16384 && options.outHeight in 1..16384)
-                        ArchiveAsset(false, bytes)
-                    else null
-                }
-                SvgResponseKind.FAILURE -> null
-            }
+    val call =
+        try {
+            imageClient.newCall(Request.Builder().url(url).build())
+        } catch (_: IllegalArgumentException) {
+            return null
         }
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
+    return suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val asset =
+                        try {
+                            response.use { readArchiveImage(it) }
+                        } catch (_: IOException) {
+                            null
+                        } catch (_: IllegalArgumentException) {
+                            null
+                        }
+                    continuation.resume(asset)
+                }
+            },
+        )
+    }
+}
+
+private fun readArchiveImage(response: Response): ArchiveAsset? {
+    if (!response.isSuccessful) return null
+    val body = response.body
+    if (body.contentLength() > MaxResourceBytes || body.source().request(MaxResourceBytes + 1L))
+        return null
+    val bytes = body.source().readByteArray()
+    val prefix = bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
+    return when (
+        classifySvgResponse(
+            true,
+            body.contentType()?.toString(),
+            prefix,
+            bytes.size.toLong(),
+        )
+    ) {
+        SvgResponseKind.SVG ->
+            if (bytes.size <= 1_000_000 && sanitizeSvgDocument(bytes.decodeToString()) != null)
+                ArchiveAsset(true, bytes)
+            else null
+        SvgResponseKind.BITMAP -> {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            if (options.outWidth in 1..16384 && options.outHeight in 1..16384)
+                ArchiveAsset(false, bytes)
+            else null
+        }
+        SvgResponseKind.FAILURE -> null
     }
 }

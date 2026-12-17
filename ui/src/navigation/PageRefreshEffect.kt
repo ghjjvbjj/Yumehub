@@ -43,15 +43,23 @@ fun PageRefreshEffect(
         remember(page, owner, changes) { page?.refreshGate(owner to changes) ?: PageRefreshGate() }
     val refresh by rememberUpdatedState(onRefresh)
     val domainSet = remember(*domains) { domains.toSet() }
-    val dependencies by rememberUpdatedState(domainSet)
     val refreshEnabled by rememberUpdatedState(enabled)
-    LaunchedEffect(owner, lifecycle, host, changes, pollWhileVisible, refreshOnExpiry) {
+    val polling = pollWhileVisible && refreshOnExpiry
+    LaunchedEffect(
+        gate,
+        lifecycle,
+        host,
+        domainSet,
+        polling,
+        refreshOnFirstActivation,
+        refreshOnExpiry,
+    ) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             combine(
                     snapshotFlow { host?.isCurrent != false && refreshEnabled },
                     changes.versions,
                 ) { active, versions ->
-                    active to versions.filterKeys { it in dependencies }
+                    active to versions.filterKeys { it in domainSet }
                 }
                 .distinctUntilChanged()
                 .collectLatest { (active, versions) ->
@@ -67,10 +75,10 @@ fun PageRefreshEffect(
                         ) {
                             refresh()
                         }
-                        if (pollWhileVisible) {
+                        if (polling) {
                             delay(gate.millisUntilNextCheck(monotonicMillis()).coerceAtLeast(1L))
                         }
-                    } while (pollWhileVisible)
+                    } while (polling)
                 }
         }
     }

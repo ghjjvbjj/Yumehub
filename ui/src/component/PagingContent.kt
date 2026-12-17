@@ -261,7 +261,7 @@ fun <T : Any> rememberPagingSlots(
             refreshOwner,
             *refreshDomains.toTypedArray(),
             refreshOnFirstActivation = false,
-            refreshOnExpiry = false,
+            refreshOnExpiry = pollWhileVisible,
             pollWhileVisible = pollWhileVisible,
         ) {
             items.refresh()
@@ -270,7 +270,7 @@ fun <T : Any> rememberPagingSlots(
     val showSkeleton = !blocked && snapshot.isEmpty() && previous.value == null && initialLoading
     val ids = remember(allocator, snapshot) { snapshot.map { it?.let(itemKey) } }
     val keys =
-        remember(allocator, snapshot, showSkeleton) {
+        remember(allocator, ids, showSkeleton) {
             allocator.update(
                 ids,
                 loading = false,
@@ -286,11 +286,19 @@ fun <T : Any> rememberPagingSlots(
     val history = remember(frameKey, items) { PagingDrawHistory() }
     val keySet = remember(keys) { keys.toSet() }
     val inserted =
-        remember(history, keySet) {
-            if (history.hasDrawn) keySet - history.lastKeys else emptySet()
+        remember(history, keys) {
+            if (history.hasDrawn) {
+                val previous = history.lastKeys
+                buildSet {
+                    for (index in 0 until minOf(previous.size, keys.size)) {
+                        val key = keys[index]
+                        if (key !in previous) add(key)
+                    }
+                }
+            } else emptySet()
         }
     // 追加页从上一帧末尾之后开始：这些键不参与插入淡入，避免列表滚动时整页重排动画。
-    val insertedLimit = remember(history, keySet) { history.lastKeys.size }
+    val insertedLimit = remember(history, keys) { history.lastKeys.size }
     SideEffect { history.lastKeys = keySet }
     val live = !blocked && hasResult
     return remember(

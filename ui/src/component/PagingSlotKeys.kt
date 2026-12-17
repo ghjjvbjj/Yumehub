@@ -26,8 +26,15 @@ class PagingSlotKeys(private val prefix: String) {
             if (initialKeys.isEmpty()) initialKeys = List(4) { "$prefix:initial:${sequence++}" }
             return initialKeys
         }
-        val currentIds = ids.filterNotNullTo(mutableSetOf())
-        aliases.keys.retainAll(currentIds)
+        // Only an outstanding append slot needs a full ID set for the next frame.
+        // Ordinary Paging lists retain at most the four initial skeleton aliases.
+        val currentIds = if (loading) ids.filterNotNullTo(hashSetOf()) else emptySet<String>()
+        when {
+            aliases.isEmpty() -> Unit
+            loading -> aliases.keys.retainAll(currentIds)
+            aliases.size <= 4 -> aliases.keys.removeAll { it !in ids }
+            else -> aliases.keys.retainAll(ids.filterNotNullTo(hashSetOf()))
+        }
         initialKeys.forEachIndexed { index, key -> ids.getOrNull(index)?.let { aliases[it] = key } }
         initialKeys = emptyList()
         pendingKey?.let { key ->

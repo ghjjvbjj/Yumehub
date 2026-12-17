@@ -265,25 +265,28 @@ private fun ArchivedImage(
     }
     val strings = LocalAppStrings.current.Markdown
     var open by remember { mutableStateOf(false) }
-    val draw: @Composable (Modifier, NativeHtmlImageRequest) -> Unit = { target, req ->
-        val vector = svg
-        val raster = bitmap
-        when {
-            vector != null -> NativeMarkdownSvgImage(req, target, vector, current, { active })
-            raster != null -> Image(raster, req.alt, target)
-            failed -> Text(req.alt?.takeIf { it.isNotBlank() } ?: strings.MissingImage, target)
-            else -> Box(target)
+    val draw: @Composable (Modifier, NativeHtmlImageRequest, Boolean) -> Unit =
+        { target, req, visible ->
+            val vector = svg
+            val raster = bitmap
+            when {
+                vector != null ->
+                    NativeMarkdownSvgImage(req, target, vector, current, { active && visible })
+                raster != null -> Image(raster, req.alt, target)
+                failed -> Text(req.alt?.takeIf { it.isNotBlank() } ?: strings.MissingImage, target)
+                else -> Box(target)
+            }
         }
-    }
     draw(
         modifier.openImageOnLongPress(strings.ViewImage) {
             if (bitmap != null || svg != null) open = true
         },
         request,
+        !open,
     )
     if (open)
         MarkdownImageViewer({ open = false }, current) { target, report ->
             LaunchedEffect(bitmap) { bitmap?.let { report(it.width, it.height) } }
-            draw(target, request.copy(onIntrinsicSize = report))
+            draw(target, request.copy(onIntrinsicSize = report), true)
         }
 }
