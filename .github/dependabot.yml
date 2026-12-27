@@ -6,9 +6,7 @@ updates:
   - package-ecosystem: gradle
     directory: /
     schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
+      interval: daily
     open-pull-requests-limit: 10
     commit-message:
       prefix: "deps"
@@ -27,9 +25,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
+      interval: daily
     open-pull-requests-limit: 10
     commit-message:
       prefix: "deps"
