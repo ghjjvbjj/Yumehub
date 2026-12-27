@@ -1,0 +1,69 @@
+name: Daily Upstream Sync
+
+on:
+  schedule:
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: daily-upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Moe
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: Moe
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge upstream
+        id: merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/YumeYuka/Yumehub.git
+          git fetch upstream Moe
+
+          before="$(git rev-parse HEAD)"
+          upstream="$(git rev-parse upstream/Moe)"
+          echo "upstream_sha=$upstream" >> "$GITHUB_OUTPUT"
+
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            echo "### Upstream Sync" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Moe already contains upstream/Moe at \`$upstream\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git merge --no-edit upstream/Moe
+          git push origin Moe
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "### Upstream Sync" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Merged upstream/Moe (\`$upstream\`) into Moe." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Previous commit: \`$before\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Current commit: \`$(git rev-parse HEAD)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Trigger CI build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yml --ref Moe
+
+      - name: Trigger Release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run release.yml --ref Moe
