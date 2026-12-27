@@ -61,9 +61,9 @@ jobs:
       - name: Trigger CI build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run build.yml --ref Moe
+        run: gh workflow run build.yml --repo ghjjvbjj/Yumehub --ref Moe
 
       - name: Trigger Release build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run release.yml --ref Moe
+        run: gh workflow run release.yml --repo ghjjvbjj/Yumehub --ref Moe
