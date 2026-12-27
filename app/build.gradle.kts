@@ -12,22 +12,42 @@ val keystoreProperties =
         if (file.isFile) file.inputStream().use { load(it) }
     }
 
+val keystorePath =
+    providers.environmentVariable("KEYSTORE_PATH")
+        .orElse(providers.gradleProperty("keystore.path"))
+        .orElse(providers.provider { keystoreProperties.getProperty("keystore.path") })
+        .orElse("release.keystore")
+        .get()
 val releaseKeystore =
-    rootProject.file(keystoreProperties.getProperty("keystore.path", "release.keystore"))
+    rootProject.file(keystorePath)
 
 val hasReleaseSigning =
     listOf("keystore.password", "key.alias", "key.password").all {
-        !keystoreProperties.getProperty(it).isNullOrBlank()
+        val envName =
+            when (it) {
+                "keystore.password" -> "KEYSTORE_PASSWORD"
+                "key.alias" -> "KEY_ALIAS"
+                "key.password" -> "KEY_PASSWORD"
+                else -> error("Unknown signing property: $it")
+            }
+        !providers.environmentVariable(envName).orNull.isNullOrBlank() ||
+            !keystoreProperties.getProperty(it).isNullOrBlank()
     } && releaseKeystore.isFile
+
+val signingValue: (String, String) -> String? = { propertyName, envName ->
+    providers.environmentVariable(envName).orNull
+        ?.takeIf(String::isNotBlank)
+        ?: keystoreProperties.getProperty(propertyName)
+}
 
 android {
     signingConfigs {
         create("release") {
-            if (keystoreProperties.isNotEmpty()) {
+            if (hasReleaseSigning) {
                 storeFile = releaseKeystore
-                storePassword = keystoreProperties.getProperty("keystore.password")
-                keyAlias = keystoreProperties.getProperty("key.alias")
-                keyPassword = keystoreProperties.getProperty("key.password")
+                storePassword = signingValue("keystore.password", "KEYSTORE_PASSWORD")
+                keyAlias = signingValue("key.alias", "KEY_ALIAS")
+                keyPassword = signingValue("key.password", "KEY_PASSWORD")
                 enableV1Signing = true
                 enableV2Signing = true
             }
