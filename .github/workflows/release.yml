@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write          # 创建 Release 必需
+  packages: read          # 下载 GitHub Packages 依赖必需
 
 concurrency:
   group: release-${{ github.ref }}
@@ -65,7 +66,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GH_PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash ./gradlew --no-daemon :app:assembleRelease
 
       - name: Verify APK exists
