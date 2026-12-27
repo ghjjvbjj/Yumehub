@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.UUID
 import moe.yumeyuka.yumehub.feature.editor.EditorRoute
+import moe.yumeyuka.yumehub.feature.search.ExploreSearchRoute
 import moe.yumeyuka.yumehub.ui.navigation.AppPageState
 import moe.yumeyuka.yumehub.ui.navigation.AppRoute
 import moe.yumeyuka.yumehub.ui.navigation.PageBackHandlers
@@ -25,6 +26,7 @@ internal class RouteEntry(
     val id: String = UUID.randomUUID().toString(),
     private var onEntered: (() -> Unit)? = null,
 ) {
+    var historyTitle: String = ""
     val pageState = AppPageState()
     val backHandlers = PageBackHandlers()
     var entered by mutableStateOf(false)
@@ -48,6 +50,9 @@ internal class AppNavigator(private val state: AppNavigationState, restored: Res
     var mainTab by mutableStateOf(restored?.tab ?: MainTab.Home)
         private set
 
+    var tabTransition by mutableStateOf(false)
+        private set
+
     val stacks =
         MainTab.entries.associateWith { tab ->
             mutableStateListOf(RouteEntry(tab.rootRoute(), id = tab.name)).apply {
@@ -63,12 +68,14 @@ internal class AppNavigator(private val state: AppNavigationState, restored: Res
 
     // 提交成功后的页面跳转可能早于解锁重组，调用方只需校验条目仍是栈顶。
     fun push(route: AppRoute, onEntered: (() -> Unit)? = null) {
+        tabTransition = false
         activeStack.add(RouteEntry(route, onEntered = onEntered))
     }
 
     fun replaceTop(entry: RouteEntry, route: AppRoute) {
         val stack = activeStack
         if (stack.size > 1 && stack.last() === entry) {
+            tabTransition = false
             stack.set(stack.lastIndex, RouteEntry(route)).dispose()
         }
     }
@@ -76,11 +83,30 @@ internal class AppNavigator(private val state: AppNavigationState, restored: Res
     fun pop() {
         if (state.locked) return
         val stack = activeStack
-        if (stack.size > 1) stack.removeAt(stack.lastIndex).dispose() else mainTab = MainTab.Home
+        if (stack.size > 1) {
+            tabTransition = false
+            stack.removeAt(stack.lastIndex).dispose()
+        } else selectTab(MainTab.Home)
+    }
+
+    fun popTo(source: RouteEntry, destination: RouteEntry) {
+        if (state.locked || current !== source || source.backHandlers.active) return
+        val stack = activeStack
+        val index = stack.indexOf(destination)
+        if (index < 0 || index >= stack.lastIndex) return
+        tabTransition = false
+        while (stack.lastIndex > index) stack.removeAt(stack.lastIndex).dispose()
+    }
+
+    fun openSearch() {
+        if (!state.locked && activeStack.size == 1) push(ExploreSearchRoute)
     }
 
     fun selectTab(tab: MainTab) {
-        if (!state.locked && activeStack.size == 1) mainTab = tab
+        if (!state.locked && activeStack.size == 1 && mainTab != tab) {
+            tabTransition = true
+            mainTab = tab
+        }
     }
 
     fun openMainTab(tab: MainTab) {
@@ -91,6 +117,7 @@ internal class AppNavigator(private val state: AppNavigationState, restored: Res
 
     fun clearDetails() {
         val stack = activeStack
+        if (stack.size > 1) tabTransition = false
         while (stack.size > 1) stack.removeAt(stack.lastIndex).dispose()
     }
 }

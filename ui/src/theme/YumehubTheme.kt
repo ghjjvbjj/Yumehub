@@ -2,13 +2,15 @@ package moe.yumeyuka.yumehub.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -17,17 +19,22 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
+import io.github.neoruaa.glasmio.core.GlasmioShapes
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGlassContentColor
 import io.github.neoruaa.glasmio.core.LocalGroupedListIconColor
+import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.scaffold.LocalPageOverscrollFactory
 import moe.yumeyuka.yumehub.data.storage.mmkv.DefaultAccentColorArgb
 import moe.yumeyuka.yumehub.locale.ProvideAppStrings
-import moe.yumeyuka.yumehub.ui.component.AppIconResolver
+import top.yukonga.miuix.kmp.utils.MiuixOverscrollFactory
 
 /** Accent seeds offered in 设置 → 强调色 (iOS palette + GitHub green). */
 val AccentPalette: List<Color> =
@@ -41,9 +48,17 @@ val AccentPalette: List<Color> =
         Color(0xFFFF9F0A),
         Color(0xFFFFD60A),
         Color(0xFF8E8E93),
+        Color(0xFF3FB950),
     )
 
-internal val LocalTopBarBlurEnabled = compositionLocalOf { false }
+private val AppShapes =
+    GlasmioShapes(
+        extraSmall = ContinuousRoundedRectangle(2.dp),
+        small = ContinuousRoundedRectangle(4.dp),
+        medium = ContinuousRoundedRectangle(8.dp),
+        large = ContinuousRoundedRectangle(16.dp),
+        extraLarge = ContinuousRoundedRectangle(32.dp),
+    )
 
 @Composable
 fun detailTitleStyle(weight: FontWeight): TextStyle =
@@ -57,20 +72,27 @@ fun detailTitleStyle(weight: FontWeight): TextStyle =
 fun YumehubTheme(
     isDark: Boolean = isSystemInDarkTheme(),
     accent: Color = Color(DefaultAccentColorArgb),
-    liquidGlassEnabled: Boolean = false,
+    liquidGlassEnabled: Boolean = true,
     glassDiffusion: Float = DefaultGlassDiffusion,
     reduceTransparency: Boolean = false,
-    topBarBlurEnabled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     ProvideAppStrings {
         val animatedAccent by
-            animateColorAsState(accent, tween(durationMillis = 420), label = "accent")
+            animateColorAsState(
+                if (isDark && accent == Color(DefaultAccentColorArgb)) Color(0xFFFF4245)
+                else accent,
+                tween(durationMillis = 600),
+                label = "accent",
+            )
         val colorScheme =
             remember(isDark, animatedAccent) { iosColorScheme(isDark, animatedAccent) }
         GlasmioTheme(
             isDark = isDark,
             colorScheme = colorScheme,
+            typography = remember { glasmioTypography() },
+            shapes = AppShapes,
+            letterSpacing = 0.4.sp,
             appearance =
                 GlassAppearance(
                     liquidGlassEnabled = liquidGlassEnabled,
@@ -78,9 +100,13 @@ fun YumehubTheme(
                     reduceTransparency = reduceTransparency,
                 ),
         ) {
-            CompositionLocalProvider(LocalTopBarBlurEnabled provides topBarBlurEnabled) {
+            CompositionLocalProvider(
+                LocalOverscrollFactory provides
+                    (LocalPageOverscrollFactory.current ?: MiuixOverscrollFactory),
+                LocalContentColor provides colorScheme.onBackground,
+                LocalTextStyle provides GlasmioTheme.typography.bodyLarge,
+            ) {
                 GlasmioIconProvider(
-                    resolver = AppIconResolver,
                     defaultTint = {
                         LocalGroupedListIconColor.current
                             ?: LocalGlassContentColor.current
@@ -130,7 +156,14 @@ private fun iosColorScheme(
     val accentLuminance = accent.compositeOver(surface).luminance()
     val blackContrast = (accentLuminance + 0.05f) / 0.05f
     val whiteContrast = 1.05f / (accentLuminance + 0.05f)
-    val onAccent = if (blackContrast >= whiteContrast) Color.Black else Color.White
+    val onAccent =
+        if (
+            accent == Color(DefaultAccentColorArgb) ||
+                accent == Color(0xFFFF4245) ||
+                whiteContrast >= blackContrast
+        )
+            Color.White
+        else Color.Black
     val outline = Color(0xFF8E8E93)
     return if (isDark) {
         val mutedSurface = Color(0xFF1C1C1E)

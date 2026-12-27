@@ -46,7 +46,6 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun HomePage(
     login: String,
-    onOpenSearch: () -> Unit,
     onOpenRepositories: () -> Unit,
     onOpenWork: (CollaborationKind) -> Unit,
     onOpenStarred: () -> Unit,
@@ -96,7 +95,6 @@ fun HomePage(
         title = strings.Title,
         back = false,
         actions = {
-            val searchLabel = LocalAppStrings.current.Common.Search
             moe.yumeyuka.yumehub.ui.component.ToolbarActions(
                 moe.yumeyuka.yumehub.ui.component.toolbarIcon(
                     Lucide.Plus,
@@ -104,12 +102,6 @@ fun HomePage(
                 ) {
                     creating = true
                 },
-                moe.yumeyuka.yumehub.ui.component.toolbarIcon(
-                    Lucide.Search,
-                    searchLabel,
-                    key = "search",
-                    onClick = onOpenSearch,
-                ),
                 moe.yumeyuka.yumehub.ui.component.toolbarIcon(
                     Lucide.Pencil,
                     strings.EditHome,

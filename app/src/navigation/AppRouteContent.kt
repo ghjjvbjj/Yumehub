@@ -10,6 +10,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.LocalGlasmioSidebarExpanded
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.core.model.RepositoryActivityKind
@@ -85,6 +87,7 @@ import moe.yumeyuka.yumehub.ui.platform.rememberExternalUriOpener
 internal class NavigationShellArgs(
     val component: AppNavigationComponent,
     val pageReports: PageInteractionLocks,
+    val adaptiveNavigation: GlasmioAdaptiveNavigationState,
     val topTabs: Boolean,
     val bottomBarStyle: GlasmioNavigationBarStyle,
     /** 系统导航栏 inset；标签根另加底栏留白。 */
@@ -172,7 +175,7 @@ internal fun AppRouteContent(entry: RouteEntry, navigator: AppNavigator, isCurre
             args.bottomBarInset + mainBottomBarClearance(args.bottomBarStyle)
         } else args.navigationInset
     // host 只能按真正会变的入参重建，否则 CompositionLocal 每次都换人。
-    val hasTopTabs = tab != null && args.topTabs
+    val hasTopTabs = tab != null && args.topTabs && !LocalGlasmioSidebarExpanded.current
     val host =
         remember(entry, navigator, bottomPadding, hasTopTabs, args.pageReports, pageOwner) {
             AppPageHost(
@@ -217,7 +220,6 @@ internal fun AppRouteContent(entry: RouteEntry, navigator: AppNavigator, isCurre
             HomeTabRoute ->
                 HomePage(
                     login = args.currentLogin,
-                    onOpenSearch = { openRoute(ExploreSearchRoute) },
                     onOpenProjects = {
                         openRoute(
                             RepositoryActivityRoute(
@@ -255,7 +257,6 @@ internal fun AppRouteContent(entry: RouteEntry, navigator: AppNavigator, isCurre
                 )
             ExploreTabRoute ->
                 ExplorePage(
-                    onOpenSearch = { openRoute(ExploreSearchRoute) },
                     onOpenTrending = { openRoute(DiscoveryRoute.Trending) },
                     onOpenFeatured = { openRoute(DiscoveryRoute.Featured) },
                     onOpenRepository = openRepository,

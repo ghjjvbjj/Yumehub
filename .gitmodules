@@ -1,6 +1,6 @@
 [submodule "glasmio"]
 	path = third_party/glasmio
-	url = https://github.com/YumeYuka/Glasmio.git
+	url = https://github.com/NEORUAA/Glasmio.git
 [submodule "markdown"]
 	path = markdown
 	url = https://github.com/YumeYuka/YumeMarkdown.git

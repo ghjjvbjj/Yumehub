@@ -15,10 +15,12 @@ coreSplashscreen = "1.2.0"
 loaderAnnotation = "1.11.0"
 hiddenApiBypass = "6.2"
 xz = "1.12"
-lifecycle = "2.11.0"
-activityCompose = "1.13.0"
+lifecycle = "2.11.1"
+activityCompose = "1.13.1"
+navigation3 = "1.2.2"
+miuix = "0.9.3"
 navigationevent = "1.2.0"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 paging = "3.5.3"
 mmkv = "2.4.3"
 sketch = "4.7.0"
@@ -28,7 +30,7 @@ coroutines = "1.11.0"
 serialization = "1.13.0"
 koin = "4.2.2"
 
-glasmio = "0.1.4"
+glasmio = "0.1.7"
 lucide = "1.0.0-SNAPSHOT"
 
 appauth = "0.11.1"
@@ -57,8 +59,10 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-navigation3 = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-navigation3", version.ref = "lifecycle" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
-androidx-navigation3-ui = { group = "androidx.navigation3", name = "navigation3-ui", version = "1.2.0" }
 androidx-navigationevent-compose = { group = "androidx.navigationevent", name = "navigationevent-compose", version.ref = "navigationevent" }
+androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
+miuix-navigation3-ui = { module = "top.yukonga.miuix.kmp:miuix-navigation3-ui-android", version.ref = "miuix" }
+miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
 
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
@@ -94,6 +98,7 @@ glasmio-core = { module = "io.github.neoruaa.glasmio:glasmio-core", version.ref 
 glasmio-glass = { module = "io.github.neoruaa.glasmio:glasmio-glass", version.ref = "glasmio" }
 glasmio-ui = { module = "io.github.neoruaa.glasmio:glasmio-ui", version.ref = "glasmio" }
 glasmio-scaffold = { module = "io.github.neoruaa.glasmio:glasmio-scaffold", version.ref = "glasmio" }
+glasmio-preference = { module = "io.github.neoruaa.glasmio:glasmio-preference", version.ref = "glasmio" }
 glasmio-icons = { module = "io.github.neoruaa.glasmio:glasmio-icons", version.ref = "glasmio" }
 
 lucide-compose = { module = "io.github.YumeYucca:lucide-compose", version.ref = "lucide" }

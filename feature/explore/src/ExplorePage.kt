@@ -40,7 +40,6 @@ import org.koin.androidx.compose.koinViewModel
 @OptIn(FlowPreview::class)
 @Composable
 fun ExplorePage(
-    onOpenSearch: () -> Unit,
     onOpenTrending: () -> Unit,
     onOpenFeatured: () -> Unit,
     onOpenRepository: (RepositoryDto) -> Unit,
@@ -109,12 +108,6 @@ fun ExplorePage(
             itemSpacing = 12.dp,
             actions = {
                 moe.yumeyuka.yumehub.ui.component.ToolbarActions(
-                    moe.yumeyuka.yumehub.ui.component.toolbarIcon(
-                        Lucide.Search,
-                        strings.Common.Search,
-                        key = "search",
-                        onClick = onOpenSearch,
-                    ),
                     moe.yumeyuka.yumehub.ui.component.toolbarIcon(
                         Lucide.ListFilter,
                         strings.WorkList.SortAndFilter,

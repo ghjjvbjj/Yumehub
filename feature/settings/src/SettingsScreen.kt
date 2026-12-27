@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -22,11 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioColorPicker
 import io.github.neoruaa.glasmio.ui.GlasmioColorPickerLabels
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.yumeyucca.lucide.*
 import moe.yumeyuka.yumehub.data.storage.mmkv.DefaultAccentColorArgb
 import moe.yumeyuka.yumehub.data.storage.mmkv.ThemeMode
@@ -131,7 +132,7 @@ private fun AccentRow(viewModel: SettingsPageViewModel, onShowPicker: () -> Unit
             ) {
                 Box(
                     Modifier.size(22.dp)
-                        .background(Color(accentArgb), CircleShape)
+                        .background(GlasmioTheme.colors.accent, CircleShape)
                         .border(1.dp, GlasmioTheme.colors.separator, CircleShape)
                         .semantics { contentDescription = strings.CurrentAccent },
                 )
@@ -198,8 +199,6 @@ internal fun SettingsDialogs(
 
 @Composable
 private fun LayoutSection(viewModel: SettingsPageViewModel) {
-    val reduceTransparency by viewModel.reduceTransparency.collectAsStateWithLifecycle()
-    val topBarBlurEnabled by viewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current.Settings
     val keepBottomBarExpanded by viewModel.keepBottomBarExpanded.collectAsStateWithLifecycle()
     val accent = GlasmioTheme.colors.accent
@@ -212,17 +211,6 @@ private fun LayoutSection(viewModel: SettingsPageViewModel) {
             onCheckedChange = viewModel::setKeepBottomBarExpanded,
             tint = accent,
             icon = Lucide.PanelBottom,
-        )
-        ToggleRow(
-            title = strings.TopBarBlur,
-            subtitle =
-                if (reduceTransparency) strings.TopBarBlurReduceTransparencyOn
-                else strings.TopBarBlurDefault,
-            icon = Lucide.PanelTop,
-            checked = topBarBlurEnabled,
-            onCheckedChange = viewModel::setTopBarBlurEnabled,
-            enabled = !reduceTransparency,
-            tint = accent,
         )
     }
 }
@@ -237,24 +225,15 @@ internal fun ToggleRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
-    GlasmioListRow(
-        title = title,
-        subtitle = subtitle,
-        leading =
-            if (icon != null) {
-                { AppIcon(icon) }
-            } else {
-                null
-            },
-        enabled = enabled,
-        onClick = { onCheckedChange(!checked) },
-        trailing = {
-            GlasmioSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                enabled = enabled,
-                onTintColor = tint,
-            )
-        },
+    GlasmioSwitchPreference(
+        title = { Text(title) },
+        description = subtitle,
+        icon = icon?.let { { AppIcon(it) } },
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        isEnabled = enabled,
+        rowClickable = true,
+        switchContentDescription = title,
+        switchOnTintColor = tint,
     )
 }

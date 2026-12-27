@@ -11,7 +11,6 @@ class SettingsViewModel(private val settingsStore: SettingsStore) : ViewModel() 
     val liquidGlassEnabled: StateFlow<Boolean> = settingsStore.liquidGlassEnabled.state
     val glassDiffusion: StateFlow<Float> = settingsStore.glassDiffusion.state
     val reduceTransparency: StateFlow<Boolean> = settingsStore.reduceTransparency.state
-    val topBarBlurEnabled: StateFlow<Boolean> = settingsStore.topBarBlurEnabled.state
     val keepBottomBarExpanded: StateFlow<Boolean> = settingsStore.keepBottomBarExpanded.state
     val glassHdrEnabled: StateFlow<Boolean> = settingsStore.glassHdrEnabled.state
 

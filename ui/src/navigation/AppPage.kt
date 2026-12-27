@@ -2,6 +2,7 @@ package moe.yumeyuka.yumehub.ui.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -20,6 +21,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
@@ -27,11 +31,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.yumeyucca.lucide.ChevronLeft
-import io.github.yumeyucca.lucide.Lucide
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.AppIcon
-import moe.yumeyuka.yumehub.ui.component.toolbarIcon
 
 /**
  * 外壳向页面注入的环境：底部留白、返回动作、标签切换与列表状态上报。 返回与页面内跳转分开授权：[backEnabled] 表示「返回键可用」，要求有返回、在栈顶且未处于提交锁；
@@ -101,7 +101,7 @@ fun AppPage(
     headerActions: List<GlasmioHeaderAction>? = null,
     editorContent: (@Composable () -> Unit)? = null,
     editorTitle: (@Composable () -> Unit)? = null,
-    horizontalPadding: Dp = 12.dp,
+    horizontalPadding: Dp = IosPageHorizontalPadding,
     itemSpacing: Dp = 10.dp,
     backgroundColor: Color? = null,
     contentHeader: (@Composable () -> Unit)? = null,
@@ -122,10 +122,12 @@ fun AppPage(
     }
     DisposableEffect(host.onDispose) { onDispose { host.onDispose() } }
 
+    val showLargeTitle = showTitle && !host.hasTopTabs
     val header = LocalPageHeader.current
     val scrollState =
         if (editorContent == null) {
-            val collapse = if (showTitle) rememberGlasmioHeaderCollapseState(pageState) else null
+            val collapse =
+                if (showLargeTitle) rememberGlasmioHeaderCollapseState(pageState) else null
             val edge = rememberGlasmioHeaderScrollEdgeState(pageState)
             remember(collapse, edge) {
                 GlasmioHeaderScrollState(
@@ -148,15 +150,19 @@ fun AppPage(
                         key = "navigation",
                         actions =
                             listOf(
-                                toolbarIcon(
-                                    icon = Lucide.ChevronLeft,
-                                    label = backLabel,
-                                    enabled = backEnabled,
+                                GlasmioHeaderAction(
                                     key = "navigation.back",
+                                    visualKey = "chevron.backward",
+                                    contentDescription = backLabel,
+                                    enabled = backEnabled,
+                                    onClick = {
+                                        if (!latestLocked.value && latestHost.value.backEnabled) {
+                                            latestOnBack.value?.invoke()
+                                                ?: latestHost.value.onBack()
+                                        }
+                                    },
                                 ) {
-                                    if (!latestLocked.value && latestHost.value.backEnabled) {
-                                        latestOnBack.value?.invoke() ?: latestHost.value.onBack()
-                                    }
+                                    BackIcon(null)
                                 },
                             ),
                     ),
@@ -165,6 +171,11 @@ fun AppPage(
         } else emptyList()
 
     if (header != null) {
+        SideEffect {
+            header.historyTitle = title
+            // 自定义返回可能需要先关闭输入法、保存草稿或二次确认。
+            header.historyEnabled = back && onBack == null && !locked && host.backButtonEnabled
+        }
         val actionsSink =
             if (headerActions == null) {
                 val sink = remember(header) { HeaderActionsSink() }
@@ -193,7 +204,7 @@ fun AppPage(
                 onClick = { if (!locked && host.backEnabled) onBack?.invoke() ?: host.onBack() },
                 enabled = !locked && host.backButtonEnabled,
             ) {
-                AppIcon(Lucide.ChevronLeft, contentDescription = backLabel)
+                BackIcon(backLabel)
             }
         } else {
             leading()
@@ -210,7 +221,7 @@ fun AppPage(
     } else {
         AppListPage(
             title = title,
-            showTitle = showTitle,
+            showTitle = showLargeTitle,
             smallTitle = if (host.hasTopTabs) "" else smallTitle,
             titleSuffix = titleSuffix,
             largeTitleOptions =
@@ -243,6 +254,11 @@ fun AppPage(
             content = content,
         )
     }
+}
+
+@Composable
+private fun BackIcon(label: String?) {
+    SfIcon(SfSymbol.ChevronBack, label, modifier = Modifier.offset(x = (-2).dp), mirrored = true)
 }
 
 @Composable

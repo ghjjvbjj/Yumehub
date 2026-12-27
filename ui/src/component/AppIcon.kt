@@ -20,9 +20,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGroupedListIconColor
-import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
-import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
-import io.github.yumeyucca.lucide.*
 
 @Composable
 fun AppIcon(
@@ -125,45 +122,4 @@ val GithubBrandIcon: ImageVector by lazy {
             }
         }
         .build()
-}
-
-object AppIconResolver : GlasmioIconResolver {
-    override fun resolve(systemName: String): ImageVector? =
-        when (systemName) {
-            "textformat" -> Lucide.CaseSensitive
-            "bold" -> Lucide.Bold
-            "italic" -> Lucide.Italic
-            "strikethrough" -> Lucide.Strikethrough
-            "chevron.left.forwardslash.chevron.right" -> Lucide.Code
-            "link" -> Lucide.Link
-            "text.quote" -> Lucide.Quote
-            "number" -> Lucide.Heading
-            "list.bullet" -> Lucide.List
-            "list.number" -> Lucide.ListOrdered
-            "checklist" -> Lucide.ListChecks
-            "curlybraces" -> Lucide.SquareCode
-            "chevron.up.chevron.down" -> Lucide.ChevronsUpDown
-            "chevron.up" -> Lucide.ChevronUp
-            "chevron.down" -> Lucide.ChevronDown
-            "chevron.left",
-            "chevron.backward" -> Lucide.ChevronLeft
-            "chevron.right",
-            "chevron.forward" -> Lucide.ChevronRight
-            "circle.lefthalf.filled" -> Lucide.Contrast
-            "sun.max",
-            "sun.max.fill" -> Lucide.Sun
-            "moon",
-            "moon.fill" -> Lucide.Moon
-            "paintpalette",
-            "paintpalette.fill" -> Lucide.Palette
-            "paintbrush" -> Lucide.Paintbrush
-            "eyedropper" -> Lucide.Pipette
-            "envelope.open" -> Lucide.MailOpen
-            "info.circle" -> Lucide.Info
-            "checkmark" -> Lucide.Check
-            "xmark" -> Lucide.X
-            "xmark.circle" -> Lucide.CircleX
-            "magnifyingglass" -> Lucide.Search
-            else -> MaterialGlasmioIconResolver.resolve(systemName)
-        }
 }

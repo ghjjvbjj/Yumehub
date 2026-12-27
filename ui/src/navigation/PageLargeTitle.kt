@@ -1,5 +1,6 @@
 package moe.yumeyuka.yumehub.ui.navigation
 
+import android.graphics.Shader
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -27,9 +30,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.createAnimatedBlurComposeRenderEffect
 import moe.yumeyuka.yumehub.ui.component.placeholders.TextLinePlaceholder
 import moe.yumeyuka.yumehub.ui.component.skeleton.SkeletonSwap
 
@@ -39,24 +44,36 @@ internal fun PageLargeTitle(
     largeTitleSuffix: String?,
     options: LargeTitleOptions,
     collapseProgress: () -> Float,
-    modifier: Modifier = Modifier,
+    horizontalPadding: Dp,
 ) {
     val collapsed by remember(collapseProgress) { derivedStateOf { collapseProgress() >= 1f } }
     val onClick = options.onClick
     val largeTitleStyle = options.style
     val largeTitleMaxLines = options.maxLines
     val titleColor = GlasmioTheme.colors.content
+    val blur = GlasmioTheme.appearance.usesBackdrop
     Column(
         modifier =
-            modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .graphicsLayer {
                     val progress = collapseProgress().coerceIn(0f, 1f)
                     alpha = 1f - progress
                     scaleX = 1f - 0.04f * progress
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0f, 0.5f)
+                    val radius = if (blur && progress < 1f) 6.dp.toPx() * progress else 0f
+                    clip = radius >= 0.5f
+                    renderEffect =
+                        if (clip)
+                            createAnimatedBlurComposeRenderEffect(
+                                radius,
+                                Shader.TileMode.CLAMP,
+                                size,
+                            )
+                        else null
                 }
+                .offset(y = (-10).dp)
+                .padding(horizontal = horizontalPadding, vertical = 6.dp)
                 .then(
                     if (onClick == null || collapsed) Modifier
                     else

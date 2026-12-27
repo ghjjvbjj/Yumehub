@@ -19,7 +19,6 @@ internal class SettingsPageViewModel(
     val accentColor: StateFlow<Int> = settingsStore.accentColor.state
     val liquidGlassEnabled: StateFlow<Boolean> = settingsStore.liquidGlassEnabled.state
     val reduceTransparency: StateFlow<Boolean> = settingsStore.reduceTransparency.state
-    val topBarBlurEnabled: StateFlow<Boolean> = settingsStore.topBarBlurEnabled.state
     val keepBottomBarExpanded: StateFlow<Boolean> = settingsStore.keepBottomBarExpanded.state
     val glassHdrEnabled: StateFlow<Boolean> = settingsStore.glassHdrEnabled.state
 
@@ -41,10 +40,6 @@ internal class SettingsPageViewModel(
 
     fun setReduceTransparency(value: Boolean) {
         settingsStore.reduceTransparency.set(value)
-    }
-
-    fun setTopBarBlurEnabled(value: Boolean) {
-        settingsStore.topBarBlurEnabled.set(value)
     }
 
     fun setKeepBottomBarExpanded(value: Boolean) {

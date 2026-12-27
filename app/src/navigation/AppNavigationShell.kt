@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,30 +35,29 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationDefaults
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationScrollHint
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationIcon
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
-import io.github.yumeyucca.lucide.*
 import kotlinx.coroutines.flow.StateFlow
 import moe.yumeyuka.yumehub.data.storage.mmkv.AccountAvatar
 import moe.yumeyuka.yumehub.feature.profile.SettingsViewModel
 import moe.yumeyuka.yumehub.locale.AppStrings
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.component.AccountAvatars
-import moe.yumeyuka.yumehub.ui.component.AppIcon
-import moe.yumeyuka.yumehub.ui.navigation.floatingBottomInset
 
-internal enum class MainTab(val symbol: SfSymbol, val icon: ImageVector? = null) {
-    Home(SfSymbol.House, Lucide.House),
-    Notifications(SfSymbol.RadioWaves, Lucide.Inbox),
-    Explore(SfSymbol.Safari, Lucide.Telescope),
+internal sealed interface NavigationItem
+
+internal data object SearchItem : NavigationItem
+
+internal enum class MainTab(val symbol: SfSymbol) : NavigationItem {
+    Home(SfSymbol.House),
+    Notifications(SfSymbol.RadioWaves),
+    Explore(SfSymbol.Safari),
     Profile(SfSymbol.PersonFilled);
 
     fun title(strings: AppStrings): String =
@@ -71,14 +69,11 @@ internal enum class MainTab(val symbol: SfSymbol, val icon: ImageVector? = null)
         }
 }
 
-private val BottomBarBottomMargin = 8.dp
+private val BottomBarContentGap = 8.dp
 
-/**
- * List inset above the system navigation inset, as in MeiloX: capsule + its bottom margin.
- * GlasmioPinnedListPage adds its own 24dp gap on top of this.
- */
+/** 列表在悬浮栏上方另留 8dp 间距，AppListPage 再加统一的 24dp 页尾留白。 */
 internal fun mainBottomBarClearance(style: GlasmioNavigationBarStyle): Dp =
-    style.surfaceHeight + BottomBarBottomMargin
+    style.surfaceHeight + BottomBarContentGap
 
 /**
  * 已登录外壳：只负责脚手架、玻璃采样源和路由环境。
@@ -100,8 +95,8 @@ internal fun AppNavigationShell(
         settingsViewModel.keepBottomBarExpanded.collectAsStateWithLifecycle()
     // 只录制导航实际放置的内容。顶栏、底栏和跨窗口弹层共享同一画面，不录入导航栏自身。
     val navigationBackdrop = rememberLayerBackdrop()
-    val sharedBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
     val glassBase = rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
+    val sharedBackdrop = rememberSharedGlassBackdrop(glassBase, navigationBackdrop)
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
     val navigationLayout = glasmioNavigationLayout()
     val topTabs = navigationLayout == GlasmioNavigationLayout.TopTabs
@@ -110,7 +105,10 @@ internal fun AppNavigationShell(
     val navigationInset = navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomBarSafeArea = navigationBars.union(WindowInsets.displayCutout)
     val bottomBarInset =
-        floatingBottomInset(bottomBarSafeArea.asPaddingValues().calculateBottomPadding())
+        bottomBarSafeArea
+            .asPaddingValues()
+            .calculateBottomPadding()
+            .coerceAtLeast(GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin)
     val pageReports =
         remember(navigationComponent) { PageInteractionLocks(navigationComponent.state) }
     val latestOnSignOut by rememberUpdatedState(onSignOut)
@@ -120,6 +118,7 @@ internal fun AppNavigationShell(
         remember(
             navigationComponent,
             pageReports,
+            adaptiveNavigation,
             topTabs,
             bottomBarStyle,
             navigationInset,
@@ -134,6 +133,7 @@ internal fun AppNavigationShell(
             NavigationShellArgs(
                 component = navigationComponent,
                 pageReports = pageReports,
+                adaptiveNavigation = adaptiveNavigation,
                 topTabs = topTabs,
                 bottomBarStyle = bottomBarStyle,
                 navigationInset = navigationInset,
@@ -151,10 +151,11 @@ internal fun AppNavigationShell(
     GlasmioAdaptiveNavigationScaffold(
         state = adaptiveNavigation,
         layout = navigationLayout,
-        sidebarEnabled = false,
+        sidebarEnabled = topTabs && navigationComponent.navigator.activeStack.size == 1,
+        extendContentUnderSidebar = true,
         contentBackdrop = navigationBackdrop,
         modifier = modifier,
-        sidebar = {},
+        sidebar = { MainSidebar(navigationComponent.navigator, adaptiveNavigation) },
     ) {
         CompositionLocalProvider(
             LocalGlassBackdrop provides glassBase,
@@ -170,11 +171,18 @@ internal fun AppNavigationShell(
 }
 
 @Composable
+internal fun mainNavigationItems(): List<GlasmioTabItem<NavigationItem>> {
+    val strings = LocalAppStrings.current
+    return remember(strings) {
+        MainTab.entries.map { GlasmioTabItem<NavigationItem>(it, it.title(strings), it.symbol) }
+    }
+}
+
+@Composable
 internal fun MainBottomBar(
     selectedTab: MainTab,
-    onSelected: (MainTab) -> Unit,
+    onSelected: (NavigationItem) -> Unit,
     backdrop: Backdrop,
-    accounts: StateFlow<List<AccountAvatar>>,
     compactProgress: State<Float>,
     scrollHintProgress: State<Float>,
     onExpand: () -> Unit,
@@ -183,30 +191,10 @@ internal fun MainBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
-    val mainTabItems =
+    val mainTabItems = mainNavigationItems()
+    val searchItem =
         remember(strings) {
-            MainTab.entries.map { tab -> GlasmioTabItem(tab, tab.title(strings), tab.symbol) }
-        }
-    val iconOverrides =
-        remember(accounts, compactProgress) {
-            buildMap<MainTab, GlasmioNavigationIcon> {
-                for (tab in MainTab.entries) {
-                    val icon = tab.icon ?: continue
-                    put(tab) { iconModifier, size, tint ->
-                        AppIcon(icon, modifier = iconModifier, size = size, tint = tint)
-                    }
-                }
-                put(MainTab.Profile) { iconModifier, size, _ ->
-                    val avatars by accounts.collectAsStateWithLifecycle()
-                    AccountAvatars(
-                        avatars,
-                        activeAvatarUrl = null,
-                        size = size + 2.dp,
-                        compactProgress = compactProgress,
-                        modifier = iconModifier,
-                    )
-                }
-            }
+            GlasmioTabItem<NavigationItem>(SearchItem, strings.Common.Search, SfSymbol.Search)
         }
     val horizontalMargin =
         if (style == GlasmioNavigationBarStyle.Horizontal)
@@ -214,21 +202,21 @@ internal fun MainBottomBar(
         else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
     Box(modifier) {
         GlasmioBackdropProvider(backdrop) {
-            GlasmioNavigationBar(
+            GlasmioNavigationBarWithTrailingItem(
                 items = mainTabItems,
-                iconOverrides = iconOverrides,
+                trailingItem = searchItem,
+                detachTrailingItem = true,
                 selectedKey = selectedTab,
                 onSelected = onSelected,
                 onExpand = onExpand,
                 compactProgress = compactProgress,
                 style = style,
-                equalHorizontalTabs = true,
+                onReselect = onSelected,
                 compactSize = CompactBottomControlSize,
                 backdrop = backdrop,
                 modifier =
                     Modifier.fillMaxWidth()
                         .padding(horizontal = horizontalMargin)
-                        .padding(bottom = BottomBarBottomMargin)
                         .glasmioNavigationScrollHint(scrollHintProgress)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing

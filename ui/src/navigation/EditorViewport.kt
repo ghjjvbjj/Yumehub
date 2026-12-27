@@ -32,7 +32,6 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.scaffold.GlasmioScaffold
-import moe.yumeyuka.yumehub.ui.theme.LocalTopBarBlurEnabled
 
 /** 传给编辑器内部的 contentPadding，使首行避开顶栏且仍可随正文滚入模糊区。 */
 val LocalEditorContentInsets = compositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
@@ -53,7 +52,7 @@ internal fun EditorViewport(
     titleContent: (@Composable () -> Unit)?,
 ) {
     val backdrop = rememberLayerBackdrop()
-    val blur = LocalTopBarBlurEnabled.current && GlasmioTheme.appearance.usesBackdrop
+    val blur = GlasmioTheme.appearance.usesBackdrop
     val colors = GlasmioTheme.colors
     val reservedActionWidth = with(LocalDensity.current) { 104.dp.roundToPx() }
     var navigationWidth by remember { mutableIntStateOf(reservedActionWidth) }

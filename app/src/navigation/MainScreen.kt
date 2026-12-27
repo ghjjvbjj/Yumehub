@@ -1,100 +1,148 @@
 package moe.yumeyuka.yumehub.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.LocalPinnableContainer
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.rememberLifecycleOwner
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
-import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import kotlinx.coroutines.launch
+import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarRow
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarToggleIcon
+import io.github.neoruaa.glasmio.ui.GlasmioSidebarToolbar
+import io.github.neoruaa.glasmio.ui.GlasmioTabBar
+import kotlin.math.abs
+import moe.yumeyuka.yumehub.R
 import moe.yumeyuka.yumehub.locale.LocalAppStrings
-import moe.yumeyuka.yumehub.ui.navigation.AppBackHandler
 
-/** 可用宽度由 Glasmio 根据两侧操作组的实测宽度计算。 */
+private fun AppNavigator.selectItem(item: NavigationItem) {
+    when (item) {
+        is MainTab -> selectTab(item)
+        SearchItem -> openSearch()
+    }
+}
+
 @Composable
-internal fun MainTopTabs(navigator: AppNavigator) {
-    val strings = LocalAppStrings.current
-    GlasmioSegmentedControl(
-        items = remember(strings) { MainTab.entries.map { it to it.title(strings) } },
-        selected = navigator.mainTab,
-        onSelected = navigator::selectTab,
-        backdrop = LocalGlassBackdrop.current,
-        modifier = Modifier.fillMaxWidth(),
+internal fun MainTopTabs(navigator: AppNavigator, availableWidth: Dp) {
+    val state = LocalNavigationShellArgs.current.adaptiveNavigation
+    val strings = LocalAppStrings.current.Common
+    DisposableEffect(state) { onDispose { state.tabBarBounds.value = null } }
+    GlasmioTabBar(
+        items = mainNavigationItems(),
+        selectedKey = navigator.mainTab,
+        onSelected = navigator::selectItem,
+        onReselect = navigator::selectItem,
+        searchKey = SearchItem,
+        searchLabel = strings.Search,
+        onSearchClick = navigator::openSearch,
+        onSidebarToggle = state::toggleSidebar,
+        sidebarToggleLabel =
+            if (state.sidebarExpanded) strings.HideSidebar else strings.ShowSidebar,
+        modifier =
+            Modifier.widthIn(max = minOf(560.dp, availableWidth)).onGloballyPositioned {
+                state.tabBarBounds.value = it.boundsInWindow()
+            },
     )
 }
 
-/** 只有根页面参与横向翻页，详情页的交互返回仍由 Glasmio 处理。 */
 @Composable
-internal fun MainTabPager(
-    navigator: AppNavigator,
-    enabled: Boolean,
-    content: @Composable (MainTab) -> Unit,
-) {
-    val selected = navigator.mainTab
-    val tabs = MainTab.entries
-    // 页码随当前账号的导航栈恢复，不另存一份可能过期的选中状态。
-    val pager = remember(navigator) { PagerState(currentPage = selected.ordinal) { tabs.size } }
-    AppBackHandler(enabled = navigator.activeStack.size == 1 && selected != MainTab.Home) {
-        navigator.pop()
-    }
-    LaunchedEffect(pager, selected, enabled) {
-        if (!enabled) {
-            pager.scrollToPage(selected.ordinal)
-            return@LaunchedEffect
-        }
-        // 点击标签或外部跳转先驱动翻页。手势可以中断动画，但不能取消后续监听。
-        if (pager.currentPage != selected.ordinal || pager.currentPageOffsetFraction != 0f) {
-            launch { pager.animateScrollToPage(selected.ordinal) }.join()
-        }
-        snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
-            .collect { page ->
-                if (page != null && navigator.mainTab == selected && page != selected.ordinal) {
-                    navigator.selectTab(tabs[page])
+internal fun MainSidebar(navigator: AppNavigator, state: GlasmioAdaptiveNavigationState) {
+    val strings = LocalAppStrings.current
+    Column(
+        Modifier.fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+    ) {
+        GlasmioSidebarToolbar(
+            leading = {
+                Text(
+                    stringResource(R.string.app_name),
+                    Modifier.padding(horizontal = 10.dp),
+                    style = IosTypography.headline,
+                )
+            },
+            trailing = {
+                GlasmioIconButton(
+                    onClick = { state.sidebarExpanded = false },
+                    modifier =
+                        Modifier.semantics { contentDescription = strings.Common.HideSidebar },
+                ) {
+                    GlasmioSidebarToggleIcon()
                 }
-            }
-    }
-
-    HorizontalPager(
-        state = pager,
-        modifier = Modifier.fillMaxSize(),
-        key = { tabs[it].name },
-        userScrollEnabled = enabled,
-        overscrollEffect = null,
-    ) { index ->
-        val tab = tabs[index]
-        // 只保留已经组合过的页面，离屏后暂停前台订阅。
-        val container = LocalPinnableContainer.current
-        DisposableEffect(container) {
-            val handle = container?.pin()
-            onDispose { handle?.release() }
-        }
-        val owner =
-            rememberLifecycleOwner(
-                maxLifecycle =
-                    if (tab == selected) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
+            },
+        )
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            GlasmioSidebarRow(
+                title = strings.Common.Search,
+                symbol = SfSymbol.Search,
+                onClick = navigator::openSearch,
             )
-        CompositionLocalProvider(LocalLifecycleOwner provides owner) { content(tab) }
+            MainTab.entries.forEach { tab ->
+                GlasmioSidebarRow(
+                    title = tab.title(strings),
+                    symbol = tab.symbol,
+                    selected = tab == navigator.mainTab,
+                    onClick = { navigator.selectTab(tab) },
+                )
+            }
+        }
     }
 }
 
-/** 底栏留在翻页区域之外，所有标签共用同一个指示器。 */
+// 根页面仍支持横滑。子列表先消费横向拖动，详情页完全交给 Glasmio 处理。
+@Composable
+internal fun Modifier.mainTabSwipe(navigator: AppNavigator, tab: MainTab): Modifier {
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    return pointerInput(navigator, tab, direction) {
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onHorizontalDrag = { _, delta -> distance += delta },
+            onDragEnd = {
+                if (
+                    abs(distance) >= minOf(size.width * .2f, 72.dp.toPx()) &&
+                        navigator.mainTab == tab
+                ) {
+                    val step = if (distance < 0f) direction else -direction
+                    MainTab.entries.getOrNull(tab.ordinal + step)?.let(navigator::selectTab)
+                }
+            },
+        )
+    }
+}
+
+/** 所有根页共用底栏和滚动指示器。 */
 @Composable
 internal fun MainNavigationLayout(
     navigator: AppNavigator,
@@ -110,7 +158,7 @@ internal fun MainNavigationLayout(
             scrollState = args.component.state.mainListStates[selectedTab],
             enabled = scrollEnabled,
         )
-    val onSelected = remember(navigator) { navigator::selectTab }
+    val onSelected = remember(navigator) { navigator::selectItem }
     val onExpand = remember(navigationScrollState) { navigationScrollState::expand }
     val expandedProgress = remember { mutableFloatStateOf(0f) }
     val scrollModifier =
@@ -119,14 +167,18 @@ internal fun MainNavigationLayout(
 
     Box(modifier) {
         Box(Modifier.fillMaxSize().then(scrollModifier)) { content() }
-        if (showBottomBar) {
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             MainBottomBar(
                 selectedTab = selectedTab,
                 onSelected = onSelected,
                 backdrop = LocalBlurBackdrop.current,
                 style = args.bottomBarStyle,
                 bottomInset = args.bottomBarInset,
-                accounts = args.accounts,
                 compactProgress =
                     if (args.keepBottomBarExpanded) expandedProgress
                     else navigationScrollState.compactProgress,
@@ -134,7 +186,6 @@ internal fun MainNavigationLayout(
                     if (args.keepBottomBarExpanded) expandedProgress
                     else navigationScrollState.scrollHintProgress,
                 onExpand = onExpand,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

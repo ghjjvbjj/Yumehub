@@ -88,7 +88,6 @@ internal fun AppRoot(
     val liquidGlassEnabled by settingsViewModel.liquidGlassEnabled.collectAsStateWithLifecycle()
     val glassDiffusion by settingsViewModel.glassDiffusion.collectAsStateWithLifecycle()
     val reduceTransparency by settingsViewModel.reduceTransparency.collectAsStateWithLifecycle()
-    val topBarBlurEnabled by settingsViewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val glassHdrEnabled by settingsViewModel.glassHdrEnabled.collectAsStateWithLifecycle()
     val hdrOutput = glassHdrEnabled && liquidGlassEnabled && !reduceTransparency
     LaunchedEffect(hdrOutput) { updateGlassHdrOutput(hdrOutput) }
@@ -137,7 +136,6 @@ internal fun AppRoot(
         liquidGlassEnabled = liquidGlassEnabled,
         glassDiffusion = glassDiffusion,
         reduceTransparency = reduceTransparency,
-        topBarBlurEnabled = topBarBlurEnabled,
     ) {
         CompositionLocalProvider(
             LocalMarkdownRenderer provides nativeMarkdownRenderer,
